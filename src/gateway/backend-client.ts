@@ -130,7 +130,8 @@ function normalizeBackendUser(
 
 async function fetchJson<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  acceptPending = false
 ): Promise<T> {
   const url = `${env.BACKEND_BASE_URL}${path}`;
   const controller = new AbortController();
@@ -183,7 +184,8 @@ async function fetchJson<T>(
     if (
       typeof biz.code === 'number' &&
       biz.code !== 0 &&
-      biz.code !== 200
+      biz.code !== 200 &&
+      !(acceptPending && biz.code === 202)
     ) {
       throw mapBackendError(
         422,
@@ -794,12 +796,8 @@ export async function createStaticOrderV2(
     BackendResponse<Record<string, unknown>>
   >(
     '/api/open/app/static/order/create-standard/v2',
-    request
-  ).catch(() =>
-    fetchJson<BackendResponse<Record<string, unknown>>>(
-      '/api/open/app/static/order/create/v2',
-      request
-    )
+    request,
+    true
   );
 
   if (!res.data) {

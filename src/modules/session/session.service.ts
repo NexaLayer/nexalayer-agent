@@ -477,6 +477,7 @@ async function provisionSessionAsync(
 ): Promise<void> {
   let balanceBefore: number | undefined;
   let userToken: string | undefined;
+  let backendOrderNo: string | undefined;
   try {
     if (
       !agent.backendUsername ||
@@ -499,14 +500,15 @@ async function provisionSessionAsync(
       agent.backendUsername,
       backendPassword
     );
-    balanceBefore = await backend.getBalance(userToken);
+    if (input.session_type === SESSION_TYPE.DYNAMIC) {
+      balanceBefore = await backend.getBalance(userToken);
+    }
 
     const qty = input.quantity ?? 1;
     const dur = input.duration ?? product.duration;
     const months = input.session_type === SESSION_TYPE.STATIC ? staticMonths(dur) : 1;
     const totalAmount = product.price * qty * months;
 
-    let backendOrderNo: string | undefined;
     let expiresAt: Date | undefined;
 
     if (
@@ -593,6 +595,10 @@ async function provisionSessionAsync(
           }
       );
       backendOrderNo = staticResult.order_no;
+      await prisma.agentSession.update({
+        where: { id: sessionDbId },
+        data: { backendOrderNo },
+      });
       const proxy = await waitForStaticProxy(
         userToken,
         staticResult.order_no,
@@ -643,6 +649,17 @@ async function provisionSessionAsync(
       `[provision] session #${sessionDbId} failed:`,
       (err as Error).message
     );
+    if (input.session_type === SESSION_TYPE.STATIC) {
+      // The backend can still fulfill or refund the order after polling fails.
+      // An account balance delta cannot identify this session's debit.
+      void sendOpsAlert(OPS_ALERT_EVENTS.DEBIT_PROVISION_MISMATCH, 'critical', {
+        session_db_id: sessionDbId,
+        agent_id: agent.id,
+        backend_order_no: backendOrderNo,
+        kind: 'static_provisioning_requires_reconciliation',
+      }, { dedupeKey: `session:${sessionDbId}` });
+    }
+
     let refundedCny = 0;
     if (userToken && balanceBefore !== undefined && agent.backendUserId) {
       try {
@@ -742,7 +759,7 @@ async function waitForStaticProxy(
             record.orderNo === orderNo
           );
         }
-      ) ?? orders.items[0];
+      );
     if (matching) {
       const record =
         matching as unknown as Record<string, unknown>;

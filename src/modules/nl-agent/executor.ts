@@ -3083,28 +3083,28 @@ export async function executePurchaseStatic(
     body.assignedIp = ip;
   }
 
-  let res = (await backendPost(
+  const res = (await backendPost(
     '/api/open/app/static/order/create-standard/v2',
     body,
     user.backendToken
   )) as {
     code: number;
-    data?: unknown;
+    data?: { orderNo?: string; order_no?: string; status?: string };
     msg?: string;
   };
-  if (res.code !== 0) {
-    res = (await backendPost(
-      '/api/open/app/static/order/create/v2',
-      body,
-      user.backendToken
-    )) as {
-      code: number;
-      data?: unknown;
-      msg?: string;
+
+  if (res.code === 202 || res.data?.status === 'processing') {
+    const acceptedOrder = res.data?.orderNo ?? res.data?.order_no ?? orderNo;
+    return {
+      message: t(
+        lang,
+        `订单 ${acceptedOrder} 已受理，正在开通。请通过订单列表查询进度。`,
+        `Order ${acceptedOrder} was accepted and is being provisioned. Check the order list for updates.`
+      ),
     };
   }
 
-  if (res.code !== 0) {
+  if (res.code !== 0 && res.code !== 200) {
     const errStr = res.msg || '未知错误';
     const rec = helpForFailure(
       'purchase_static', errStr, lang

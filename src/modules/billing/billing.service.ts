@@ -131,7 +131,12 @@ export async function createRecharge(
   const exchangeRate = effectiveRate(
     await backend.getUsdtRate(userToken)
   );
-  const amountCny = roundCny(amountUsd * exchangeRate);
+  // The backend checks the exact USDT minimum before allocating an invoice.
+  const minimumCny = new Prisma.Decimal(exchangeRate)
+    .times(DEFAULT_MIN_RECHARGE_USD)
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_UP)
+    .toNumber();
+  const amountCny = Math.max(roundCny(amountUsd * exchangeRate), minimumCny);
   const order = await backend.createUsdtRechargeOrder(
     userToken,
     amountCny
