@@ -69,9 +69,11 @@ describe('MCP include_credentials contract', () => {
     }
     expect(mcp).toContain(`export const MCP_VERSION = '${pkgVersion}'`);
     expect(mcp).toContain('version: MCP_VERSION');
-    const price = '**$1.43–$5.86/month** (launch pricing, live API authoritative)';
+    const price = '**$1.43–$5.88/month**';
     expect(read('README.md')).toContain(price);
     expect(read('mcp/README.md')).toContain(price);
+    expect(read('README.md')).toContain('live API is authoritative');
+    expect(read('mcp/README.md')).toContain('live API is authoritative');
     expect(read('README.md')).toContain('`PRICE_MISMATCH` (409)');
     expect(read('mcp/README.md')).toContain('`PRICE_MISMATCH`');
     expect(read('mcp/README.md')).toContain("don't retry");
