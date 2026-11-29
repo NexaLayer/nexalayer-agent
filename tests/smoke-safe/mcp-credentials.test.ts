@@ -76,6 +76,6 @@ describe('MCP include_credentials contract', () => {
     expect(read('mcp/README.md')).toContain('live API is authoritative');
     expect(read('README.md')).toContain('`PRICE_MISMATCH` (409)');
     expect(read('mcp/README.md')).toContain('`PRICE_MISMATCH`');
-    expect(read('mcp/README.md')).toContain("don't retry");
+    expect(read('mcp/README.md')).toContain('do not retry');
   });
 });
