@@ -28,7 +28,7 @@ The server writes protocol messages only to stdout. API errors go through MCP to
 
 `nexalayer_list_products` returns a compact, cursor-paginated catalog. It defaults to 20 currently available products, supports `type`, `country`, `in_stock`, `limit`, and `cursor`, and excludes internal pricing and supplier fields.
 
-`nexalayer_create_session` incurs charges against the account balance. Read the current quote and budget, then obtain owner approval before calling it. `POST /sessions` does not honor `include_credentials` and omits proxy credentials. `PRICE_MISMATCH` (409): re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` (402): ask the owner, don't retry.
+`nexalayer_create_session` incurs charges against the account balance for network proxy resource usage, not LLM tokens and not a fee for every MCP tool call. Read the current quote and budget, then obtain owner approval before calling it. `POST /sessions` does not honor `include_credentials` and omits proxy credentials. `PRICE_MISMATCH` (409): re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` (402): ask the owner, don't retry.
 
 `nexalayer_get_session` and `nexalayer_rotate_session` accept optional `include_credentials` (default `false`) and pass it to the API. Credentials are omitted unless `include_credentials=true`; never log them.
 
@@ -81,3 +81,5 @@ docker run -i --rm \
 `NEXALAYER_BASE_URL` remains optional. The image uses stdio and does not expose a network port or contain credentials.
 
 Request an API key and one-time trial credit at https://nexalayer.net/agents?source=mcp-readme.
+
+

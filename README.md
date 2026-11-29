@@ -10,6 +10,10 @@ are **$1.43–$5.86/month** (launch pricing, live API authoritative). Query
 `GET /v1/public/products` or the authenticated product catalog for the current,
 authoritative quote and availability before creating a paid session.
 
+Billed spend is network proxy resource usage (dynamic traffic and static session
+charges), not LLM tokens and not a fee for every MCP tool call. Budget tools cap
+that proxy spend.
+
 ## MCP Server
 
 ### Install
@@ -172,3 +176,5 @@ targets, alerts, and environment variables.
 NexaLayer is not a raw proxy IP service. The Chinese MVP documentation presents
 it as a session-based network execution layer for Playwright, Puppeteer,
 Browser-use, AI browser agents, crawlers, and automation workflows.
+
+
