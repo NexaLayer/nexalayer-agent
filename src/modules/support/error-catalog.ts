@@ -82,14 +82,14 @@ const DEFS: Record<string, Def> = {
   [C.INSUFFICIENT_BALANCE]: {
     category: 'payment', retryable: false, suggested_action: 'ask_owner_to_top_up',
     description: 'The account balance cannot cover this purchase. No order was placed.',
-    agent_steps: ['Do not retry. Ask the owner to top up, then retry with the same Idempotency-Key.'],
-    owner_steps: ['Top up the account balance.'],
+    agent_steps: ['Do not retry while unpaid. After the owner tops up, retry the paid call with a new Idempotency-Key. The original key replays the stored 402 for 24 hours.'],
+    owner_steps: ['Top up the account balance. After the top-up, the agent must retry with a new Idempotency-Key.'],
   },
   [C.BUDGET_EXCEEDED]: {
     category: 'payment', retryable: false, suggested_action: 'ask_owner_to_raise_budget',
-    description: 'The per-key or daily spend cap would be exceeded. No order was placed; the key may be paused.',
-    agent_steps: ['Do not retry. Read GET /v1/account/budget and ask the owner to raise or reset the cap.'],
-    owner_steps: ['Raise the cap or unpause with PUT /v1/account/budget.'],
+    description: 'The per-key or daily spend cap would be exceeded, or the key is already paused by the owner. No order was placed. Exceeding a cap never pauses the key automatically.',
+    agent_steps: ['Do not retry. Read GET /v1/account/budget. If paused is true, ask the owner to unpause. Otherwise ask the owner to raise the cap or lower the purchase. After the owner updates the budget, retry with a new Idempotency-Key.'],
+    owner_steps: ['If you paused the key, unpause with PUT /v1/account/budget (`paused: false`). If a cap would be exceeded, raise the key or daily limit. Exceeding a cap never pauses the key automatically.'],
   },
   [C.SESSION_NOT_FOUND]: {
     category: 'not_found', retryable: false, suggested_action: 'fix_request',
@@ -265,3 +265,4 @@ export function listErrorCatalog() {
     .sort((a, b) => a.code.localeCompare(b.code))
     .map((entry) => ({ ...entry, doc_url: errorDocUrl(entry.code) }));
 }
+
