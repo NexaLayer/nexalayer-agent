@@ -4,9 +4,10 @@ NexaLayer MCP Server — a Model Context Protocol (MCP) server that lets AI agen
 
 The MCP implementation is in [`mcp/`](./mcp/), with its source entry point at [`mcp/src/index.ts`](./mcp/src/index.ts). The published package builds that file to the runtime entry path `mcp/dist/index.js`.
 
-Current public starting prices are **$0.23/GB** for dynamic proxy sessions and
-**$1.05/month** for shared static proxy sessions. Exclusive static proxy sessions
-are **$1.43–$5.86/month** (launch pricing, live API authoritative). Query
+Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`).
+As of 2026-11-29 ~11:23 Asia/Singapore, that API showed dynamic **$0.23/GB**;
+shared static at **$0.75**, **$1.06**, and **$2.72/month**; exclusive static
+**$1.43–$5.88/month**. The live API is authoritative and inventory can change. Query
 `GET /v1/public/products` or the authenticated product catalog for the current,
 authoritative quote and availability before creating a paid session.
 
@@ -143,8 +144,8 @@ pass that flag through. `POST /sessions` does not honor it, so
 is active. Read measured traffic from
 `GET /v1/sessions/{session_id}/usage`. Unknown product numbers return HTTP 404
 with `PRODUCT_NOT_FOUND`. `PRICE_MISMATCH` is HTTP 409: re-read prices, retry
-once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` are HTTP 402: ask the owner,
-don't retry.
+once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` are HTTP 402: do not retry
+until the owner raises the cap or tops up, then retry with a new Idempotency-Key.
 
 ## Support (machine-readable)
 
@@ -176,5 +177,6 @@ targets, alerts, and environment variables.
 NexaLayer is not a raw proxy IP service. The Chinese MVP documentation presents
 it as a session-based network execution layer for Playwright, Puppeteer,
 Browser-use, AI browser agents, crawlers, and automation workflows.
+
 
 

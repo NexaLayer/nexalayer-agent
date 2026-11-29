@@ -28,11 +28,11 @@ The server writes protocol messages only to stdout. API errors go through MCP to
 
 `nexalayer_list_products` returns a compact, cursor-paginated catalog. It defaults to 20 currently available products, supports `type`, `country`, `in_stock`, `limit`, and `cursor`, and excludes internal pricing and supplier fields.
 
-`nexalayer_create_session` incurs charges against the account balance for network proxy resource usage, not LLM tokens and not a fee for every MCP tool call. Read the current quote and budget, then obtain owner approval before calling it. `POST /sessions` does not honor `include_credentials` and omits proxy credentials. `PRICE_MISMATCH` (409): re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` (402): ask the owner, don't retry.
+`nexalayer_create_session` incurs charges against the account balance for network proxy resource usage, not LLM tokens and not a fee for every MCP tool call. Read the current quote and budget, then obtain owner approval before calling it. `POST /sessions` does not honor `include_credentials` and omits proxy credentials. `PRICE_MISMATCH` (409): re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` (402): do not retry until the owner raises the cap or tops up, then retry with a new Idempotency-Key.
 
 `nexalayer_get_session` and `nexalayer_rotate_session` accept optional `include_credentials` (default `false`) and pass it to the API. Credentials are omitted unless `include_credentials=true`; never log them.
 
-Always read `nexalayer_list_products` before purchase because it returns the current openAgent-backed quote and availability. Exclusive static proxy sessions are **$1.43–$5.86/month** (launch pricing, live API authoritative).
+Always read `nexalayer_list_products` before purchase because it returns the current openAgent-backed quote and availability. Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`). As of 2026-11-29 ~11:23 Asia/Singapore, exclusive static sessions were **$1.43–$5.88/month**; the live API is authoritative and inventory can change.
 
 ```text
 nexalayer_list_products → nexalayer_get_budget → owner approval
@@ -41,7 +41,7 @@ nexalayer_list_products → nexalayer_get_budget → owner approval
 
 Common API error codes include `AUTH_INVALID_KEY`, `INSUFFICIENT_BALANCE`, `BUDGET_EXCEEDED`, `PRICE_MISMATCH`, `IDEMPOTENCY_CONFLICT`, and `RATE_LIMIT_EXCEEDED`.
 
-`PRICE_MISMATCH` is HTTP 409: re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` are HTTP 402: ask the owner, don't retry.
+`PRICE_MISMATCH` is HTTP 409: re-read prices, retry once. `BUDGET_EXCEEDED` and `INSUFFICIENT_BALANCE` are HTTP 402: do not retry until the owner raises the cap or tops up, then retry with a new Idempotency-Key.
 
 ## Errors and support
 
@@ -81,5 +81,6 @@ docker run -i --rm \
 `NEXALAYER_BASE_URL` remains optional. The image uses stdio and does not expose a network port or contain credentials.
 
 Request an API key and one-time trial credit at https://nexalayer.net/agents?source=mcp-readme.
+
 
 
