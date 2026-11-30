@@ -12,6 +12,7 @@ import {
   findOpenAgentPrice,
 } from './agent-pricing';
 import { canonicalStaticCity } from '../session/session-policy';
+import { toPublicProductNo } from './public-product-no';
 
 const productCache = new NodeCache({
   stdTTL: env.PRODUCT_CACHE_TTL_SECONDS,
@@ -229,7 +230,7 @@ async function fetchCatalog(
       // Never advertise a product that cannot be charged at the shown price.
       if (Math.abs(product.price - price) > 0.0001) return [];
       return [{
-      product_no: product.productId,
+      product_no: toPublicProductNo(product.productId),
       name: englishStaticName(product),
       type: 'static' as const,
       sharing: product.productType === 2 || product.productType === '2'
