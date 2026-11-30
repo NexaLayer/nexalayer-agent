@@ -8,7 +8,7 @@ vi.mock('../../src/gateway/backend-client', () => ({ getDynamicProducts, getStat
 vi.mock('../../src/modules/product/agent-pricing', () => ({
   getOpenAgentDynamicPrice: () => 1.5,
   getOpenAgentPriceMap: vi.fn(),
-  resolveOpenAgentPrice: vi.fn(),
+  resolveOpenAgentPrice: vi.fn(() => 5),
 }));
 
 describe('session product lookup errors', () => {
@@ -44,6 +44,30 @@ describe('session product lookup errors', () => {
     const { lookupProductInfo } = await import('../../src/modules/session/session.service');
     await expect(lookupProductInfo('token', 'dynamic_2', 'dynamic')).rejects.toMatchObject({
       code: 'PRICE_MISMATCH',
+    });
+  });
+
+  it('resolves a public NL_ alias to the upstream ZT_ static product', async () => {
+    getStaticProducts.mockResolvedValue([
+      {
+        productId: 'ZT_JP_Shibuya_1',
+        id: 0,
+        status: 1,
+        stock: 2,
+        price: 5,
+        proxyType: 103,
+        flow: 0,
+        duration: 30,
+        unit: 1,
+      },
+    ]);
+    const { lookupProductInfo } = await import('../../src/modules/session/session.service');
+    await expect(lookupProductInfo('token', 'NL_JP_Shibuya_1', 'static')).resolves.toMatchObject({
+      backendProductNo: 'ZT_JP_Shibuya_1',
+      price: 5,
+    });
+    await expect(lookupProductInfo('token', 'ZT_JP_Shibuya_1', 'static')).resolves.toMatchObject({
+      backendProductNo: 'ZT_JP_Shibuya_1',
     });
   });
 });

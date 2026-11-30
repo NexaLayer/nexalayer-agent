@@ -59,6 +59,6 @@ export function transactionDebitCny(items: Record<string, unknown>[], orderNo: s
 }
 
 export function canonicalStaticCity(productNo: string, fallback?: string): string | undefined {
-  const match = productNo.match(/^ZT_[A-Z]{2}_(.+)_\d+$/);
+  const match = productNo.match(/^(?:ZT|NL)_[A-Z]{2}_(.+)_\d+$/);
   return match ? match[1].replace(/_/g, ' ').trim().toUpperCase() : fallback;
 }

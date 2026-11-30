@@ -20,6 +20,7 @@ import {
   getOpenAgentDynamicPrice,
   resolveOpenAgentPrice,
 } from '../product/agent-pricing';
+import { matchesPublicOrUpstream } from '../product/public-product-no';
 import {
   assertPriceMatches,
   assertProjectSelection,
@@ -126,7 +127,7 @@ export async function createSession(
         rotationIntervalSec: input.rotation_interval_sec,
         identityId: input.identity_id,
         identityPool: input.identity_pool,
-        backendProductNo: input.product_no,
+        backendProductNo: product?.backendProductNo ?? input.product_no,
         backendOrderNo: input.resource_id,
         provisioningMode: 'existing',
       },
@@ -213,7 +214,7 @@ export async function createSession(
         rotationIntervalSec: input.rotation_interval_sec,
         identityId: input.identity_id,
         identityPool: input.identity_pool,
-        backendProductNo: input.product_no,
+        backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
         estimatedChargeUsd: estimatedAmountUsd,
     }
@@ -399,7 +400,7 @@ export async function lookupProductInfo(
   const products =
     await backend.getStaticProducts(userToken);
   const match = products.find(
-    (p) => p.productId === productNo
+    (p) => matchesPublicOrUpstream(productNo, p.productId)
   );
   if (!match) {
     throw new AppError(ERROR_CODES.PRODUCT_NOT_FOUND,
