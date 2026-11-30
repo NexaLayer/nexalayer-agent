@@ -139,4 +139,20 @@ describe('openAgent product catalog', () => {
       city: 'ENGLEWOOD',
     });
   });
+
+  it('aliases a newly seen ZT_ product number to NL_ on the public catalog', async () => {
+    getStaticProducts.mockResolvedValueOnce([
+      { id: 0, productId: 'ZT_JP_Shibuya_1', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'JP', city: 'TOKYO' },
+    ]);
+    getAgentProductPrices.mockResolvedValueOnce([
+      { id: 201, type: 'ZT_JP_Shibuya_1', price: 5, costPrice: 0, globalPrice: 70 },
+    ]);
+    const service = await import('../../src/modules/product/product.service');
+    const result = await service.listPublicProducts({ type: 'static', in_stock: true, limit: 20 });
+    expect(result.items[0]).toMatchObject({
+      product_no: 'NL_JP_Shibuya_1',
+      name: 'SHIBUYA, JP Exclusive Static Proxy',
+      city: 'SHIBUYA',
+    });
+  });
 });

@@ -32,7 +32,8 @@ describe('session purchase safety policy', () => {
     expect(staticMonths(31)).toBe(2);
   });
 
-  it('uses the ZT product number as the canonical city', () => {
+  it('uses the ZT or NL product number as the canonical city', () => {
     expect(canonicalStaticCity('ZT_US_Englewood_5', 'LOS_ANGELES')).toBe('ENGLEWOOD');
+    expect(canonicalStaticCity('NL_JP_Shibuya_1', 'TOKYO')).toBe('SHIBUYA');
   });
 });
