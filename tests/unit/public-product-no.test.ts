@@ -14,6 +14,9 @@ describe('public product_no aliases', () => {
     expect(toPublicProductNo('ZT_DE_Frankfurt am Main_1')).toBe(
       'ZT_DE_Frankfurt am Main_1'
     );
+    expect(toPublicProductNo('ZT_US_New York City_1')).toBe(
+      'ZT_US_New York City_1'
+    );
   });
 
   it('aliases a newly seen ZT_ number to NL_', () => {

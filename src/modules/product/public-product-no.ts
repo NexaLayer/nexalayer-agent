@@ -5,8 +5,9 @@
  * used product.productId as the public product_no. Those IDs often start
  * with the ZT_ supplier prefix. Developers and models read
  * GET /v1/public/products, so newly published numbers must not expose
- * that brand. SKUs already live on the public catalog as of 2026-11-30
- * keep their current product_no so existing clients keep working.
+ * that brand. SKUs already published on the public catalog as of 2026-11-30,
+ * including inventory that later rotated out, keep their current product_no
+ * so existing clients keep working.
  */
 
 export const GRANDFATHERED_PUBLIC_PRODUCT_NOS: ReadonlySet<string> = new Set([
@@ -29,6 +30,7 @@ export const GRANDFATHERED_PUBLIC_PRODUCT_NOS: ReadonlySet<string> = new Set([
   'ZT_US_Englewood_5',
   'ZT_US_Los Angeles_7',
   'ZT_US_Murray_1',
+  'ZT_US_New York City_1',
   'ZT_US_New York City_2',
   'ZT_US_Seattle_1',
 ]);
