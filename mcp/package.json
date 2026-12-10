@@ -37,8 +37,15 @@
     "mcp-server",
     "ai-agent",
     "proxy",
+    "socks5",
+    "residential-proxy",
     "playwright",
-    "browser-automation"
+    "puppeteer",
+    "browser-use",
+    "stagehand",
+    "rebrowser",
+    "browser-automation",
+    "spend-cap"
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
