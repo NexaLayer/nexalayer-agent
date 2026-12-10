@@ -15,16 +15,18 @@ const BACKEND_TO_PUBLIC_DYNAMIC_PRODUCTS = Object.fromEntries(
 export function toPublicDynamicProductNo(
   backendProductNo: string
 ): string | null {
-  if (PUBLIC_TO_BACKEND_DYNAMIC_PRODUCTS[backendProductNo]) {
+  if (Object.hasOwn(PUBLIC_TO_BACKEND_DYNAMIC_PRODUCTS, backendProductNo)) {
     return backendProductNo;
   }
-  return BACKEND_TO_PUBLIC_DYNAMIC_PRODUCTS[backendProductNo] ?? null;
+  return Object.hasOwn(BACKEND_TO_PUBLIC_DYNAMIC_PRODUCTS, backendProductNo)
+    ? BACKEND_TO_PUBLIC_DYNAMIC_PRODUCTS[backendProductNo] : null;
 }
 
 export function toBackendDynamicProductNo(
   publicProductNo: string
 ): string | null {
-  return PUBLIC_TO_BACKEND_DYNAMIC_PRODUCTS[publicProductNo] ?? null;
+  return Object.hasOwn(PUBLIC_TO_BACKEND_DYNAMIC_PRODUCTS, publicProductNo)
+    ? PUBLIC_TO_BACKEND_DYNAMIC_PRODUCTS[publicProductNo] : null;
 }
 
 export function dynamicProductName(publicProductNo: string): string {

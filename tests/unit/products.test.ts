@@ -76,6 +76,21 @@ describe('openAgent product catalog', () => {
     expect(getStaticProducts).toHaveBeenCalledTimes(1);
   });
 
+  it('serves the last public snapshot even after a long upstream outage', async () => {
+    const service = await import('../../src/modules/product/product.service');
+    const query = { type: 'all' as const, in_stock: true, limit: 20 };
+    const before = await service.listPublicProducts(query);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30 * 60_000);
+    getStaticProducts.mockRejectedValueOnce(new Error('temporary upstream failure'));
+    try {
+      await expect(service.listPublicProducts(query)).resolves.toEqual(before);
+      await vi.waitFor(() => expect(getStaticProducts).toHaveBeenCalledTimes(2));
+      await expect(service.listPublicProducts(query)).resolves.toEqual(before);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('treats products returned by the upstream saleable-product query as available', async () => {
     const service = await import('../../src/modules/product/product.service');
     const all = await service.listProducts({ type: 'dynamic', in_stock: false, limit: 20 });

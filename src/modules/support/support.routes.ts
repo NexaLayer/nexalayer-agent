@@ -12,6 +12,7 @@ import { getPublicStatus, isComponentId, setComponentStatus } from './status.ser
 import { ticketStateMachine } from './ticket-state';
 import { adminComponentSchema, adminTransitionSchema, createTicketSchema } from './ticket.schema';
 import { createTicket, getTicket, listTickets, transitionTicket } from './ticket.service';
+import { listCustomerActivity } from './customer-activity';
 import { supportContact } from './support-contact';
 
 const PUBLIC_RATE = { rateLimit: { max: 120, timeWindow: '1 minute' } };
@@ -131,6 +132,11 @@ export async function supportAdminRoutes(app: FastifyInstance): Promise<void> {
     if (!adminTokenMatches(request.headers.authorization, env.OPS_ADMIN_TOKEN)) {
       throw new AppError(ERROR_CODES.AUTH_INSUFFICIENT_PERMISSION, 'Admin token required');
     }
+  });
+
+  app.get('/customer-activity', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return sendSuccess(reply, await listCustomerActivity(request.query), 200, request.startTime);
   });
 
   app.post('/status/components/:component_id', async (request, reply) => {

@@ -1,4 +1,7 @@
 import { prisma } from '../../app';
+import { mapBackendError } from '../../gateway/error-mapper';
+import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
+import { recordProvisioningOutcome, provisioningFailure } from '../support/customer-activity';
 import { AppError } from '../../utils/response';
 import {
   ERROR_CODES,
@@ -26,13 +29,14 @@ import {
   assertProjectSelection,
   assertProtocolSupported,
   projectIds,
-  staticMonths,
+  assertStaticOrderTerms,
+  staticOrderPriceFactor,
   transactionDebitCny,
 } from './session-policy';
 import { probeProxyEndpoint } from './proxy-probe';
 import { scheduleUpstreamCleanup } from './upstream-cleanup.service';
 import { OPS_ALERT_EVENTS, sendOpsAlert } from '../ops/ops-alert.service';
-import { supportContactLine } from '../support/support-contact';
+import { CONSOLE_BILLING_URL, INSUFFICIENT_BALANCE_MESSAGE, supportContactLine } from '../support/support-contact';
 import { redactString } from '../support/redact';
 
 const STATIC_ORDER_READY_TIMEOUT_MS = 120_000;
@@ -44,6 +48,8 @@ type ProductInfo = {
   proxyType: number;
   flow: number;
   stock?: number;
+  country?: string;
+  city?: string;
   duration: number;
   unit: number;
   projectId?: string;
@@ -51,6 +57,11 @@ type ProductInfo = {
   validProjectIds?: string[];
   upstreamPrice?: number;
 };
+
+function staticTermDays(product: ProductInfo): number {
+  if (product.unit === 3) return product.duration >= 12 ? 365 : product.duration * 30;
+  return product.duration;
+}
 
 export async function createSession(
   agentId: number,
@@ -171,6 +182,7 @@ export async function createSession(
     input.project_id
   );
   if (input.session_type === SESSION_TYPE.STATIC) {
+    assertStaticOrderTerms(input, product);
     assertPriceMatches(product.price, product.upstreamPrice ?? product.price);
   }
   const rate = await backend.getUsdtRate(userToken);
@@ -184,12 +196,8 @@ export async function createSession(
     );
   }
   const quantity = input.quantity ?? 1;
-  const months =
-    input.session_type === SESSION_TYPE.STATIC
-      ? staticMonths(input.duration ?? product.duration)
-      : undefined;
-  const estimatedAmountCny =
-    product.price * quantity * (months ?? 1);
+  const priceFactor = input.session_type === SESSION_TYPE.STATIC ? staticOrderPriceFactor(product) : 1;
+  const estimatedAmountCny = product.price * quantity * priceFactor;
   const estimatedAmountUsd =
     Math.round(
       (estimatedAmountCny / exchangeRate) * 100
@@ -255,7 +263,9 @@ export async function createSession(
           : 'month',
       unit_price_usd: unitPriceUsd,
       quantity,
-      months,
+      months: input.session_type === SESSION_TYPE.STATIC
+        ? Math.max(1, Math.ceil(staticTermDays(product) / 30))
+        : undefined,
     },
     message:
       'Session is being created. Poll GET /v1/sessions/:id for status.',
@@ -337,7 +347,7 @@ async function provisionExistingSessionAsync(
       throw new AppError(ERROR_CODES.INVALID_REQUEST, `Requested protocol ${input.protocol} was not returned by the resource`);
     }
     await probeProxyEndpoint(proxy);
-    await prisma.agentSession.update({
+    const active = await prisma.agentSession.update({
       where: { id: sessionDbId },
       data: {
         status: SESSION_STATUS.ACTIVE,
@@ -352,40 +362,43 @@ async function provisionExistingSessionAsync(
         proxyProtocol: proxy.protocol,
       },
     });
+    await recordProvisioningOutcome(active.agentId, active.sessionId, 'active');
   } catch (err) {
     console.error(
       `[provision-existing] session #${sessionDbId} failed:`,
       (err as Error).message
     );
-    await prisma.agentSession.update({
+    const failure = provisioningFailure(err);
+    const failed = await prisma.agentSession.update({
       where: { id: sessionDbId },
       data: {
         status: SESSION_STATUS.ERROR,
-        lastErrorType: (err as Error).message.slice(0, 50),
+        lastErrorType: failure.code,
       },
     });
+    await recordProvisioningOutcome(failed.agentId, failed.sessionId, 'error', failure);
   }
 }
 
 export async function lookupProductInfo(
   userToken: string,
   productNo: string,
-  sessionType: string
+  sessionType: string,
+  { checkPrice = true } = {}
 ): Promise<ProductInfo> {
   if (sessionType === SESSION_TYPE.DYNAMIC) {
     const products =
       await backend.getDynamicProducts(userToken);
-    const match = products.find(
-      (p) => p.type === productNo
-    );
+    const publicProductNo = toPublicDynamicProductNo(productNo) ?? productNo;
+    const match = products.find((p) => p.type === publicProductNo);
     if (!match) {
       throw new AppError(ERROR_CODES.PRODUCT_NOT_FOUND,
-        `Dynamic product not found: ${productNo}`
+        `Dynamic product not found: ${publicProductNo}`
       );
     }
 
     const price = getOpenAgentDynamicPrice();
-    assertPriceMatches(price, match.price);
+    if (checkPrice) assertPriceMatches(price, match.price);
 
     return {
       backendProductNo: match.backendProductNo,
@@ -410,7 +423,7 @@ export async function lookupProductInfo(
   if (match.status !== 1 || match.stock <= 0) {
     throw new AppError(
       ERROR_CODES.PRODUCT_OUT_OF_STOCK,
-      'Static product is out of stock'
+      'No upstream stock for new orders. Choose another product from GET /v1/public/products?in_stock=true.'
     );
   }
   const validProjectIds = projectIds(match.projectList);
@@ -426,6 +439,8 @@ export async function lookupProductInfo(
     proxyType: match.proxyType,
     flow: match.flow ?? 0,
     stock: match.stock,
+    country: match.country,
+    city: match.city,
     duration: match.duration ?? 30,
     unit: match.unit ?? 1,
     projectId: chooseStaticProjectId(match),
@@ -506,9 +521,8 @@ async function provisionSessionAsync(
     }
 
     const qty = input.quantity ?? 1;
-    const dur = input.duration ?? product.duration;
-    const months = input.session_type === SESSION_TYPE.STATIC ? staticMonths(dur) : 1;
-    const totalAmount = product.price * qty * months;
+    const priceFactor = input.session_type === SESSION_TYPE.STATIC ? staticOrderPriceFactor(product) : 1;
+    const totalAmount = product.price * qty * priceFactor;
 
     let expiresAt: Date | undefined;
 
@@ -584,11 +598,11 @@ async function provisionSessionAsync(
             unitPrice: product.price,
             totalAmount,
             ipCount: qty,
-            duration: dur,
+            duration: product.duration,
             unit: product.unit,
             cycleTimes: 1,
-            countryCode: input.country_code,
-            cityCode: input.city_code,
+            countryCode: product.country,
+            cityCode: input.city_code ? product.city : undefined,
             projectId:
               input.project_id ?? product.projectId,
             remark: `Agent session ` +
@@ -629,14 +643,14 @@ async function provisionSessionAsync(
           proxyProtocol: proxy.protocol,
         },
       });
-      expiresAt = new Date(Date.now() + months * 30 * 24 * 60 * 60 * 1000);
+      expiresAt = new Date(Date.now() + staticTermDays(product) * 86_400_000);
     }
 
     if (!backendOrderNo) throw new Error('Backend order number is missing');
     const actualChargeCny = await waitForTransactionDebit(userToken, backendOrderNo);
     const actualChargeUsd = Math.round((actualChargeCny / exchangeRate) * 100) / 100;
 
-    await prisma.agentSession.update({
+    const active = await prisma.agentSession.update({
       where: { id: sessionDbId },
       data: {
         status: SESSION_STATUS.ACTIVE,
@@ -645,12 +659,15 @@ async function provisionSessionAsync(
         estimatedChargeUsd: actualChargeUsd,
       },
     });
+    await recordProvisioningOutcome(active.agentId, active.sessionId, 'active');
   } catch (err) {
     console.error(
       `[provision] session #${sessionDbId} failed:`,
       (err as Error).message
     );
-    if (input.session_type === SESSION_TYPE.STATIC) {
+    const failure = provisioningFailure(err);
+    const uncertainOrder = [ERROR_CODES.BACKEND_ERROR, ERROR_CODES.BACKEND_TIMEOUT].some((code) => code === failure.code);
+    if (input.session_type === SESSION_TYPE.STATIC && (backendOrderNo || uncertainOrder)) {
       // The backend can still fulfill or refund the order after polling fails.
       // An account balance delta cannot identify this session's debit.
       void sendOpsAlert(OPS_ALERT_EVENTS.DEBIT_PROVISION_MISMATCH, 'critical', {
@@ -696,14 +713,15 @@ async function provisionSessionAsync(
         }, { dedupeKey: `session:${sessionDbId}` });
       }
     }
-    await prisma.agentSession.update({
+    const failed = await prisma.agentSession.update({
       where: { id: sessionDbId },
       data: {
         status: SESSION_STATUS.ERROR,
         estimatedChargeUsd: refundedCny > 0 ? 0 : undefined,
-        lastErrorType: `${(err as Error).message}${refundedCny > 0 ? '; refunded' : ''}`.slice(0, 50),
+        lastErrorType: failure.code,
       },
     });
+    await recordProvisioningOutcome(failed.agentId, failed.sessionId, 'error', failure);
   }
 }
 
@@ -769,23 +787,18 @@ async function waitForStaticProxy(
           record.effective_status ??
           lastStatus
       );
+      if (['failed', 'cancelled', 'released'].includes(lastStatus)) {
+        throw mapBackendError(422, String(record.processing_message ?? 'The upstream static order failed.'));
+      }
       const proxy = extractProxyInfo(matching);
       if (proxy) return proxy;
-      if (
-        ['failed', 'cancelled', 'released'].includes(
-          lastStatus
-        )
-      ) {
-        throw new Error(
-          `Static order ${orderNo} entered ${lastStatus} status`
-        );
-      }
     }
     await sleep(STATIC_ORDER_POLL_MS);
   }
 
-  throw new Error(
-    `Static order ${orderNo} did not return proxy info before timeout; last_status=${lastStatus}`
+  throw new AppError(
+    ERROR_CODES.BACKEND_TIMEOUT,
+    'Static order confirmation timed out. The upstream order may still complete. Check its status before placing another order.'
   );
 }
 
@@ -1022,7 +1035,8 @@ export async function rotateSession(
     const product = await lookupProductInfo(
       userToken,
       session.backendProductNo,
-      session.sessionType
+      session.sessionType,
+      { checkPrice: false }
     );
     const result = await backend.extractDynamicProxy(
       userToken,
@@ -1177,7 +1191,7 @@ export async function renewSession(
   ) {
     throw new AppError(
       ERROR_CODES.SESSION_EXPIRED,
-      `Cannot renew session in ${session.status} status`
+      `Cannot renew a session in ${session.status} status. Create a new session if you still need a proxy.`
     );
   }
 
@@ -1361,6 +1375,16 @@ function formatSession(
       consecutive_failures:
         session.consecutiveFailures,
       last_error_type: session.lastErrorType,
+      ...(session.lastErrorType === ERROR_CODES.INSUFFICIENT_BALANCE ? {
+        message: INSUFFICIENT_BALANCE_MESSAGE,
+        billing_url: CONSOLE_BILLING_URL,
+      } : {}),
+      ...(session.lastErrorType === ERROR_CODES.BACKEND_TIMEOUT ? {
+        message: 'Upstream confirmation timed out. Check the existing order before placing another order.',
+      } : {}),
+      ...(session.lastErrorType === ERROR_CODES.PRODUCT_OUT_OF_STOCK ? {
+        message: 'No upstream stock for new orders. Choose another product from GET /v1/public/products?in_stock=true.',
+      } : {}),
       total_events: session.totalEvents,
     },
     usage: {

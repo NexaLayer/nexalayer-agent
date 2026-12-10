@@ -11,6 +11,7 @@ export function registerErrorHandler(
 ): void {
   app.setErrorHandler(
     (error: FastifyError | Error, request, reply) => {
+      if (reply.sent) return;
       request.log.error(
         { err: error, path: request.url },
         'Unhandled error'

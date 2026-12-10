@@ -154,6 +154,8 @@ export async function createRecharge(
         currency: 'USDT',
       },
     },
+  }).catch((error) => {
+    console.error('[billing] could not record recharge activity', { agentId, errorCode: error.code });
   });
 
   return {

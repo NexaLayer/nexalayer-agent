@@ -6,6 +6,7 @@ import {
   PaginatedData,
 } from '../types/api.types';
 import { HTTP_STATUS_FOR_ERROR } from '../config/constants';
+import { activityReason } from '../modules/support/activity-reason';
 import { buildErrorEnvelope } from '../modules/support/error-envelope';
 
 export function sendSuccess<T>(
@@ -48,8 +49,11 @@ export function sendError(
     error,
     meta,
   };
-  const request = reply.request as { errorCode?: string } | undefined;
-  if (request) request.errorCode = code;
+  const request = reply.request;
+  if (request) {
+    request.errorCode = code;
+    request.activityReason = activityReason(code, details?.reason);
+  }
   if (
     error.retry_after !== null &&
     error.retry_after !== undefined &&

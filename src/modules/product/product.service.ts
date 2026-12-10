@@ -19,7 +19,8 @@ const productCache = new NodeCache({
   checkperiod: env.PRODUCT_CACHE_TTL_SECONDS,
   useClones: true,
 });
-const CATALOG_STALE_TTL_SECONDS = 15 * 60;
+
+const catalogRetryAfter = new Map<string, number>();
 const catalogRefreshes = new Map<
   string,
   Promise<ProductListItem[]>
@@ -41,6 +42,9 @@ export type ProductListItem = {
   unit: string;
   country?: string;
   city?: string;
+  city_code?: string;
+  duration?: number;
+  duration_unit?: number;
   stock?: number;
   proxy_type?: number;
   product_type?: number | string;
@@ -61,6 +65,9 @@ type SafeProductListItem = Pick<
   | 'country'
   | 'city'
   | 'stock'
+  | 'city_code'
+  | 'duration'
+  | 'duration_unit'
 >;
 
 function toSafeProductListItem(
@@ -77,6 +84,8 @@ function toSafeProductListItem(
     unit: product.unit,
     ...(product.country ? { country: product.country } : {}),
     ...(product.city ? { city: product.city } : {}),
+    ...(product.city_code ? { city_code: product.city_code } : {}),
+    ...(product.duration === undefined ? {} : { duration: product.duration, duration_unit: product.duration_unit }),
     ...(product.stock === undefined
       ? {}
       : { stock: product.stock }),
@@ -149,7 +158,8 @@ async function loadCatalog(
   if (cached) {
     if (
       Date.now() - cached.refreshedAt >
-      env.PRODUCT_CACHE_TTL_SECONDS * 1000
+      env.PRODUCT_CACHE_TTL_SECONDS * 1000 &&
+      Date.now() >= (catalogRetryAfter.get(cacheKey) ?? 0)
     ) {
       void refreshCatalog(type, cacheKey).catch((error) => {
         console.error(
@@ -170,9 +180,14 @@ async function refreshCatalog(
   const running = catalogRefreshes.get(cacheKey);
   if (running) return running;
 
-  const refresh = fetchCatalog(type).finally(() => {
-    catalogRefreshes.delete(cacheKey);
-  });
+  const refresh = fetchCatalog(type)
+    .catch((error: unknown) => {
+      catalogRetryAfter.set(cacheKey, Date.now() + env.PRODUCT_CACHE_TTL_SECONDS * 1000);
+      throw error;
+    })
+    .finally(() => {
+      catalogRefreshes.delete(cacheKey);
+    });
   catalogRefreshes.set(cacheKey, refresh);
   return refresh;
 }
@@ -243,6 +258,9 @@ async function fetchCatalog(
       stock: product.stock,
       country: product.country || undefined,
       city: canonicalStaticCity(product.productId, product.city) || undefined,
+      city_code: product.city || undefined,
+      duration: product.duration,
+      duration_unit: product.unit,
       proxy_type: product.proxyType,
       product_type: product.productType,
       project_required: Boolean(product.projectList?.length),
@@ -250,11 +268,16 @@ async function fetchCatalog(
       }];
     }),
   ];
-  productCache.set(
-    `open-agent-catalog:${type}`,
-    { items, refreshedAt: Date.now() },
-    CATALOG_STALE_TTL_SECONDS
-  );
+  const refreshedAt = Date.now();
+  productCache.set(`open-agent-catalog:${type}`, { items, refreshedAt }, 0);
+  if (type === 'all') {
+    for (const subset of ['dynamic', 'static'] as const) {
+      productCache.set(`open-agent-catalog:${subset}`, {
+        items: items.filter((item) => item.type === subset),
+        refreshedAt,
+      }, 0);
+    }
+  }
   return items;
 }
 
@@ -316,17 +339,23 @@ export async function listRegions(_agentId: number) {
       })),
     })),
   }));
-  return { items };
+  const staticProducts = await loadCatalog('static').catch(() => []);
+  return {
+    items,
+    static_locations: staticProducts.filter((product) => product.country).map((product) => ({
+      product_no: product.product_no,
+      country_code: product.country,
+      city_code: product.city_code ?? null,
+    })),
+  };
 }
 
 export function clearProductCacheForTests(): void {
   productCache.flushAll();
   catalogRefreshes.clear();
+  catalogRetryAfter.clear();
 }
 
 export async function warmProductCache(): Promise<void> {
-  await Promise.all([
-    loadCatalog('dynamic'),
-    loadCatalog('static'),
-  ]);
+  await loadCatalog('all');
 }

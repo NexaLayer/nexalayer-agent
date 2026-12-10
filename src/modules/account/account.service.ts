@@ -27,6 +27,7 @@ import { getBalance } from '../billing/billing.service';
 import { sendApiKeyEmail } from './email.service';
 import { sendLoginCodeEmail } from './email.service';
 import { env } from '../../config/env';
+import { supportContactLine } from '../support/support-contact';
 import { maskApiKey } from '../../utils/api-key';
 
 const OPEN_AGENT_ID = 1474;
@@ -89,7 +90,8 @@ function assertEmailAllowsTrial(email: string): void {
 
 async function assertClaimLimits(
   tx: Prisma.TransactionClient,
-  context: TrialRequestContext
+  context: TrialRequestContext,
+  onAccountIdentified?: (agentId: number) => void
 ): Promise<{ ipHash: string; deviceHash?: string }> {
   const ipHash = keyedHash(`ip:${context.ip}`);
   const deviceHash = context.installationId
@@ -119,13 +121,13 @@ async function assertClaimLimits(
   if (ipClaims >= env.TRIAL_MAX_CLAIMS_PER_IP_PER_DAY) {
     throw new AppError(
       ERROR_CODES.TRIAL_NOT_ELIGIBLE,
-      'The daily automatic trial limit has been reached for this network'
+      `This network has reached its daily automatic trial limit. If you need help, ${supportContactLine()}.`
     );
   }
   if (deviceHash && deviceClaims >= env.TRIAL_MAX_CLAIMS_PER_DEVICE) {
     throw new AppError(
       ERROR_CODES.TRIAL_NOT_ELIGIBLE,
-      'The automatic trial limit has been reached for this installation'
+      `This device has already claimed the automatic trial. If you need help, ${supportContactLine()}.`
     );
   }
 
@@ -351,7 +353,8 @@ async function resendExistingApiKey(input: {
 
 export async function requestApiKeyByEmail(
   input: RequestApiKeyRequest,
-  context: TrialRequestContext
+  context: TrialRequestContext,
+  onAccountIdentified?: (agentId: number) => void
 ) {
   const normalizedEmail = normalizeEmail(input.email);
   const emailHash = hashEmail(normalizedEmail);
@@ -363,6 +366,7 @@ export async function requestApiKeyByEmail(
     });
 
   if (existingIdentity) {
+    onAccountIdentified?.(existingIdentity.agent.id);
     const lastSentAt =
       existingIdentity.lastSentAt?.getTime() ?? 0;
     const now = Date.now();
@@ -395,6 +399,7 @@ export async function requestApiKeyByEmail(
     });
 
   if (legacyClaim) {
+    onAccountIdentified?.(legacyClaim.agentId);
     await prisma.agentEmailIdentity.upsert({
       where: { emailHash },
       update: {
@@ -493,6 +498,7 @@ export async function requestApiKeyByEmail(
         include: { agent: true },
       });
     if (identity) {
+      onAccountIdentified?.(identity.agent.id);
       return resendExistingApiKey({
         agent: identity.agent,
         email: normalizedEmail,
@@ -510,6 +516,7 @@ export async function requestApiKeyByEmail(
       trialBalanceUsd,
     });
 
+  onAccountIdentified?.(agent.id);
   await sendApiKeyForAgent({
     agentId: agent.id,
     email: normalizedEmail,

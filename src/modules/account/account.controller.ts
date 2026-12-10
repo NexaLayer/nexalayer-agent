@@ -29,12 +29,14 @@ export async function handleRegister(
 ): Promise<void> {
   const body = registerSchema.parse(request.body);
   const result = await registerAgent(body);
+  request.activityAgentId = result.agent_id;
   sendSuccess(reply, result, 201, request.startTime);
 }
 
 export async function handleEmailPasswordLogin(request: FastifyRequest, reply: FastifyReply) {
   const body = emailPasswordLoginSchema.parse(request.body);
   const result = await loginWithEmailPassword(request.server, body.identifier, body.password);
+  request.activityAgentId = result.account.agent_id;
   sendSuccess(reply, result, 200, request.startTime);
 }
 
@@ -55,6 +57,7 @@ export async function handleRequestEmailLoginCode(request: FastifyRequest, reply
 export async function handleVerifyEmailLoginCode(request: FastifyRequest, reply: FastifyReply) {
   const body = verifyEmailLoginCodeSchema.parse(request.body);
   const result = await verifyEmailLoginCode(request.server, body.email, body.code);
+  request.activityAgentId = result.account.agent_id;
   sendSuccess(reply, result, 200, request.startTime);
 }
 
@@ -75,6 +78,8 @@ export async function handleRequestApiKey(
     ip: request.ip,
     installationId:
       typeof installationId === 'string' ? installationId : undefined,
+  }, (agentId) => {
+    request.activityAgentId = agentId;
   });
   sendSuccess(reply, result, 200, request.startTime);
 }

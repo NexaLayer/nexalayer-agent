@@ -7,5 +7,8 @@ declare module 'fastify' {
     idempotencyRecordId?: bigint;
     /** Error code sent on this request, recorded in agent_api_logs. */
     errorCode?: string;
+    activityAgentId?: number;
+    activitySessionId?: string;
+    activityReason?: string;
   }
 }

@@ -180,3 +180,23 @@ Browser-use, AI browser agents, crawlers, and automation workflows.
 
 
 
+
+### Static purchase location and duration
+
+Call `GET /v1/products/regions` with your API key. Use the selected product's
+`country_code` and optional `city_code` from `static_locations` when posting
+to `/v1/sessions` with `session_type: "static"` in purchase mode. To use the
+catalog term, omit `duration`. If provided, it must match the selected
+product's advertised `duration` and `duration_unit`. An accepted session
+returns HTTP 202. Poll `GET /v1/sessions/:id` for its provisioning outcome and
+check the existing order before placing another after a timeout.
+
+### Customer activity for operators
+
+`GET /v1/admin/customer-activity?from=2026-12-09T00:00:00%2B08:00&to=2026-12-10T00:00:00%2B08:00`
+uses the existing `OPS_ADMIN_TOKEN` bearer authentication. The time range
+includes `from` and excludes `to`. Pass `next_after` as `after` to page through
+customers. Counts cover the requested range. The response caps operation and
+session detail per customer and flags truncation. A 202 counts as accepted,
+and provisioning success or failure is recorded separately. Session status is
+the current state of sessions created or updated within the range.

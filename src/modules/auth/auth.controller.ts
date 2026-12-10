@@ -17,6 +17,7 @@ export async function handleGetToken(
     body.api_secret
   );
 
+  request.activityAgentId = result.agent.id;
   sendSuccess(
     reply,
     {

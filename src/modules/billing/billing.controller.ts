@@ -47,14 +47,14 @@ export async function handleGetPricing(
 export async function handleRecharge(
   request: FastifyRequest,
   reply: FastifyReply
-): Promise<void> {
+): Promise<FastifyReply> {
   const ctx = getCtx(request);
   const body = rechargeSchema.parse(request.body);
   const result = await billingService.createRecharge(
     ctx.agentId,
     body.amount_usd!
   );
-  sendSuccess(reply, result, 201, request.startTime);
+  return sendSuccess(reply, result, 201, request.startTime);
 }
 
 export async function handleRechargeStatus(

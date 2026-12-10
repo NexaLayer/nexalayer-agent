@@ -62,3 +62,40 @@ export function canonicalStaticCity(productNo: string, fallback?: string): strin
   const match = productNo.match(/^(?:ZT|NL)_[A-Z]{2}_(.+)_\d+$/);
   return match ? match[1].replace(/_/g, ' ').trim().toUpperCase() : fallback;
 }
+
+export const REGIONS_ENDPOINT = 'GET /v1/products/regions';
+
+export function assertStaticOrderTerms(
+  input: { country_code?: string; city_code?: string; duration?: number },
+  product: { country?: string; city?: string; duration: number; unit: number }
+): void {
+  const country = input.country_code?.trim().toUpperCase();
+  const city = input.city_code?.trim().toUpperCase();
+  const differentLocation = country !== product.country?.toUpperCase() ||
+    (city !== undefined && city !== product.city?.toUpperCase());
+  let locationError: string | undefined;
+  if (!country) locationError = 'country_code is required for a static purchase.';
+  else if (differentLocation) locationError = 'country_code or city_code does not match the selected product.';
+  const equivalentMonthlyDays = product.unit === 3 && input.duration === product.duration * 30;
+  const periodError = input.duration !== undefined && input.duration !== product.duration && !equivalentMonthlyDays;
+  if (locationError || periodError) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      `${locationError ?? 'duration must match the selected product period. Omit it to use the catalog period.'} See ${REGIONS_ENDPOINT} for valid region codes.`,
+      {
+        reason: locationError ? 'static_location_invalid' : 'static_period_invalid',
+        country_code: product.country,
+        city_code: product.city,
+        duration: product.duration,
+        duration_unit: product.unit,
+        regions_endpoint: REGIONS_ENDPOINT,
+      }
+    );
+  }
+}
+
+export function staticOrderPriceFactor(product: { backendProductNo: string; duration: number; unit: number }): number {
+  // The standard upstream order prices short ZT_ SKUs as a full term.
+  if (product.unit !== 1 || (product.duration < 30 && product.backendProductNo.startsWith('ZT_'))) return 1;
+  return product.duration / 30;
+}

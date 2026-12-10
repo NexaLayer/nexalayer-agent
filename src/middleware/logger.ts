@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest } from 'fastify';
 import { prisma } from '../app';
+import { safeActivityParameters } from '../modules/support/activity-reason';
 import { recordRequestOutcome } from '../modules/support/status.service';
 
 export function registerLogger(
@@ -22,16 +23,20 @@ export function registerLogger(
       prisma.agentApiLog
         .create({
           data: {
-            agentId: request.agentContext?.agentId,
+            agentId: request.agentContext?.agentId ?? request.activityAgentId,
             method: request.method,
-            path: request.url,
+            path: request.routeOptions.url ?? (request.url.split('?')[0].startsWith('/v1/') ? '/v1/unknown' : 'unknown'),
             statusCode: reply.statusCode,
+            requestBody: safeActivityParameters({
+              ...(request.routeOptions.url === '/v1/sessions' && request.method === 'POST'
+                ? request.body as Record<string, unknown> : {}),
+              session_id: request.activitySessionId ?? (request.params as { session_id?: string } | undefined)?.session_id,
+            }),
+            responseSummary: request.activityReason ??
+              (reply.statusCode === 202 ? 'Accepted for processing.' : undefined),
             latencyMs,
             ipAddress: request.ip,
-            userAgent: request.headers['user-agent'],
-            idempotencyKey: request.headers[
-              'idempotency-key'
-            ] as string | undefined,
+            userAgent: request.headers['user-agent']?.slice(0, 500),
             requestId: request.id,
             errorCode: request.errorCode,
           },

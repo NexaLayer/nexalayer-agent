@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '../config/constants';
 import { AppError } from '../utils/response';
+import { CONSOLE_BILLING_URL, INSUFFICIENT_BALANCE_MESSAGE } from '../modules/support/support-contact';
 
 const BACKEND_ERROR_MAP: Record<number, string> = {
   401: ERROR_CODES.AUTH_INVALID_KEY,
@@ -12,6 +13,21 @@ export function mapBackendError(
   statusCode: number,
   message: string
 ): AppError {
+  if (statusCode < 500 && /余额不足|insufficient (?:user )?balance/i.test(message)) {
+    return new AppError(
+      ERROR_CODES.INSUFFICIENT_BALANCE,
+      INSUFFICIENT_BALANCE_MESSAGE,
+      { billing_url: CONSOLE_BILLING_URL }
+    );
+  }
+
+  if (statusCode < 500 && /暂无新购库存|out of stock/i.test(message)) {
+    return new AppError(
+      ERROR_CODES.PRODUCT_OUT_OF_STOCK,
+      'No upstream stock for new orders. Choose another product from GET /v1/public/products?in_stock=true.'
+    );
+  }
+
   if (statusCode === 0 || statusCode >= 500) {
     return new AppError(
       ERROR_CODES.BACKEND_ERROR,

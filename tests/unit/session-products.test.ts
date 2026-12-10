@@ -37,6 +37,15 @@ describe('session product lookup errors', () => {
     });
   });
 
+  it('resolves an internal product number stored by a legacy dynamic session', async () => {
+    getDynamicProducts.mockResolvedValue([
+      { type: 'dynamic_2', backendProductNo: 'out_dynamic_ipweb', proxyType: 104, price: 15 },
+    ]);
+    const { lookupProductInfo } = await import('../../src/modules/session/session.service');
+    await expect(lookupProductInfo('token', 'out_dynamic_ipweb', 'dynamic', { checkPrice: false }))
+      .resolves.toMatchObject({ backendProductNo: 'out_dynamic_ipweb' });
+  });
+
   it('rejects dynamic purchase when upstream would charge more than the advertised price', async () => {
     getDynamicProducts.mockResolvedValue([
       { type: 'dynamic_2', backendProductNo: 'out_dynamic_ipweb', proxyType: 104, price: 15, flow: 0, stock: 1000, duration: 30, unit: 1 },

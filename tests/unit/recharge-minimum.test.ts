@@ -14,7 +14,7 @@ vi.mock('../../src/app', () => ({
         backendPasswordEnc: 'encrypted',
       }),
     },
-    agentUsageRecord: { create: vi.fn() },
+    agentUsageRecord: { create: vi.fn(async () => undefined) },
   },
 }));
 vi.mock('../../src/utils/crypto', () => ({ decrypt: () => 'local-test' }));

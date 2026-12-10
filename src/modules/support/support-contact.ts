@@ -23,3 +23,6 @@ export function supportContactLine(): string {
   const c = supportContact();
   return `contact ${c.email} (Telegram ${c.telegram})`;
 }
+
+export const CONSOLE_BILLING_URL = 'https://nexalayer.net/#nl-app';
+export const INSUFFICIENT_BALANCE_MESSAGE = 'Insufficient balance. Open Billing in the NexaLayer console to recharge.';

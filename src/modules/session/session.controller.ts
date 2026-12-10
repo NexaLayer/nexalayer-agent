@@ -7,6 +7,7 @@ import {
   whitelistSchema,
   sessionCredentialsQuerySchema,
 } from './session.schema';
+import { REGIONS_ENDPOINT } from './session-policy';
 import * as sessionService from './session.service';
 import {
   sendSuccess,
@@ -31,7 +32,13 @@ export async function handleCreate(
   reply: FastifyReply
 ): Promise<FastifyReply> {
   const ctx = getCtx(request);
-  const body = createSessionSchema.parse(request.body);
+  const parsed = createSessionSchema.safeParse(request.body);
+  if (!parsed.success) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST,
+      `Invalid session parameters. Set session_type to static or dynamic. For region codes, see ${REGIONS_ENDPOINT}.`,
+      { issues: parsed.error.issues, regions_endpoint: REGIONS_ENDPOINT });
+  }
+  const body = parsed.data;
   const result = await sessionService.createSession(
     ctx.agentId,
     body,
@@ -40,6 +47,7 @@ export async function handleCreate(
       ? request.headers['idempotency-key']
       : undefined
   );
+  request.activitySessionId = result.session_id;
   return sendSuccess(reply, result, 202, request.startTime);
 }
 
