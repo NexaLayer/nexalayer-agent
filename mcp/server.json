@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.NexaLayer/nexalayer",
   "title": "NexaLayer",
-  "description": "Managed proxy sessions with hard budget caps: products, sessions, health, usage and spend limits.",
-  "websiteUrl": "https://nexalayer.net/agents",
+  "description": "Managed proxy sessions for AI agent browsers with hard per-key and daily spend caps.",
+  "websiteUrl": "https://www.nexalayer.net/agents/",
   "repository": { "url": "https://github.com/NexaLayer/nexalayer-agent", "source": "github", "subfolder": "mcp" },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "packages": [{
     "registryType": "npm",
     "registryBaseUrl": "https://registry.npmjs.org",
     "identifier": "@nexalayer/mcp",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "transport": { "type": "stdio" },
     "environmentVariables": [
-      { "name": "NEXALAYER_API_KEY", "description": "NexaLayer API key requested at https://nexalayer.net/agents?source=mcp-registry", "isRequired": true, "isSecret": true },
+      { "name": "NEXALAYER_API_KEY", "description": "NexaLayer API key requested at https://www.nexalayer.net/agents/?source=mcp-registry", "isRequired": true, "isSecret": true },
       { "name": "NEXALAYER_BASE_URL", "description": "Optional API base URL. Defaults to https://api.nexalayer.net/v1", "isRequired": false, "isSecret": false }
     ]
   }]

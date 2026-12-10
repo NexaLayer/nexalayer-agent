@@ -1,7 +1,7 @@
 {
   "name": "@nexalayer/mcp",
-  "version": "0.2.0",
-  "description": "Model Context Protocol (MCP) server for NexaLayer managed proxy sessions",
+  "version": "0.2.1",
+  "description": "Model Context Protocol (MCP) server for NexaLayer managed proxy sessions with hard per-key and daily spend caps",
   "mcpName": "io.github.NexaLayer/nexalayer",
   "type": "module",
   "bin": {
@@ -29,7 +29,7 @@
     "url": "git+https://github.com/NexaLayer/nexalayer-agent.git",
     "directory": "mcp"
   },
-  "homepage": "https://docs.nexalayer.net/en/agents",
+  "homepage": "https://www.nexalayer.net/agents/",
   "bugs": "https://github.com/NexaLayer/nexalayer-agent/issues",
   "keywords": [
     "mcp",

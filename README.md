@@ -5,8 +5,8 @@ NexaLayer MCP Server — a Model Context Protocol (MCP) server that lets AI agen
 The MCP implementation is in [`mcp/`](./mcp/), with its source entry point at [`mcp/src/index.ts`](./mcp/src/index.ts). The published package builds that file to the runtime entry path `mcp/dist/index.js`.
 
 Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`).
-As of 2026-11-29 ~11:23 Asia/Singapore, that API showed dynamic **$0.23/GB**;
-shared static at **$0.75**, **$1.06**, and **$2.72/month**; exclusive static
+Reference launch figures (observed 2026-11-29): dynamic **$0.23/GB**;
+shared static **$1.06** and **$2.72/month**; exclusive static
 **$1.43–$5.88/month**. The live API is authoritative and inventory can change. Query
 `GET /v1/public/products` or the authenticated product catalog for the current,
 authoritative quote and availability before creating a paid session.
@@ -80,6 +80,14 @@ Claude Desktop and Cursor both accept an `mcpServers` configuration like this:
 **Transport:** stdio.
 
 See the [`mcp/` package README](./mcp/README.md) for packaging, Docker, pricing, and approval-policy details.
+
+### Documentation & Browser Guides
+
+- Homepage & Agent entry: https://www.nexalayer.net/ · https://www.nexalayer.net/agents/
+- MCP server docs: https://docs.nexalayer.net/en/mcp
+- Browser integration guides: [Playwright](https://docs.nexalayer.net/en/playwright) · [Puppeteer](https://docs.nexalayer.net/en/puppeteer) · [Browser Use](https://docs.nexalayer.net/en/browser-use) · [Stagehand](https://docs.nexalayer.net/en/stagehand) · [Rebrowser](https://docs.nexalayer.net/en/rebrowser) · [Camoufox](https://docs.nexalayer.net/en/camoufox)
+- Proxy spend caps: https://docs.nexalayer.net/en/budgets · https://docs.nexalayer.net/en/browser-agent-spend-cap
+- Runnable examples: https://github.com/NexaLayer/nexalayer-examples
 
 ## Backend API
 
