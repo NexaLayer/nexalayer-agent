@@ -173,7 +173,7 @@ test('support tools: structured errors, auto-attached request ids, public status
     assert.deepEqual(ticket.request_ids, ['req_fail1']);
     assert.deepEqual(ticket.error_codes, ['UPSTREAM_UNAVAILABLE']);
     assert.equal(ticket.client.via, 'mcp');
-    assert.equal(ticket.client.sdk_or_mcp_version, '@nexalayer/mcp@0.2.0');
+    assert.equal(ticket.client.sdk_or_mcp_version, '@nexalayer/mcp@0.2.1');
     assert.equal(ticket.client.mcp_client, 'mcp-support-test@1.2.3');
     assert.equal(ticket.reproduction.endpoint_or_tool, 'nexalayer_session_health');
   } finally {

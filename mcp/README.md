@@ -32,7 +32,7 @@ The server writes protocol messages only to stdout. API errors go through MCP to
 
 `nexalayer_get_session` and `nexalayer_rotate_session` accept optional `include_credentials` (default `false`) and pass it to the API. Credentials are omitted unless `include_credentials=true`; never log them.
 
-Always read `nexalayer_list_products` before purchase because it returns the current openAgent-backed quote and availability. Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`). As of 2026-11-29 ~11:23 Asia/Singapore, exclusive static sessions were **$1.43–$5.88/month**; the live API is authoritative and inventory can change.
+Always read `nexalayer_list_products` before purchase because it returns the current live quote and availability. Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`). The live API is authoritative and inventory can change.
 
 ```text
 nexalayer_list_products → nexalayer_get_budget → owner approval
@@ -80,7 +80,15 @@ docker run -i --rm \
 
 `NEXALAYER_BASE_URL` remains optional. The image uses stdio and does not expose a network port or contain credentials.
 
-Request an API key and one-time trial credit at https://nexalayer.net/agents?source=mcp-readme.
+Request an API key and one-time trial credit at https://www.nexalayer.net/agents/?source=mcp-readme.
+
+## Documentation & Runnable Examples
+
+- Agent overview: https://www.nexalayer.net/agents/
+- MCP server guide: https://docs.nexalayer.net/en/mcp
+- Browser integration guides: [Playwright](https://docs.nexalayer.net/en/playwright) · [Puppeteer](https://docs.nexalayer.net/en/puppeteer) · [Browser Use](https://docs.nexalayer.net/en/browser-use) · [Stagehand](https://docs.nexalayer.net/en/stagehand) · [Rebrowser](https://docs.nexalayer.net/en/rebrowser) · [Camoufox](https://docs.nexalayer.net/en/camoufox)
+- Proxy spend caps: https://docs.nexalayer.net/en/budgets
+- Runnable examples: https://github.com/NexaLayer/nexalayer-examples
 
 
 

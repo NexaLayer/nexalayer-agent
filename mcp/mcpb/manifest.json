@@ -3,8 +3,8 @@
   "manifest_version": "0.3",
   "name": "nexalayer",
   "display_name": "NexaLayer",
-  "version": "0.2.0",
-  "description": "Managed proxy sessions with hard budget caps: products, sessions, health, usage and spend limits.",
+  "version": "0.2.1",
+  "description": "Managed proxy sessions for AI agent browsers with hard per-key and daily spend caps.",
   "long_description": "Connect AI agents and browser automation to NexaLayer managed network Sessions. Discover current products and prices, create and rotate Sessions, inspect health and usage, and enforce owner-controlled spend limits.",
   "author": {
     "name": "NexaLayer",
@@ -14,8 +14,8 @@
     "type": "git",
     "url": "https://github.com/NexaLayer/nexalayer-agent"
   },
-  "homepage": "https://nexalayer.net/agents",
-  "documentation": "https://docs.nexalayer.net/en/agents",
+  "homepage": "https://www.nexalayer.net/agents/",
+  "documentation": "https://docs.nexalayer.net/en/mcp",
   "support": "https://github.com/NexaLayer/nexalayer-agent/issues",
   "server": {
     "type": "node",
@@ -30,9 +30,9 @@
     }
   },
   "tools_generated": true,
-  "keywords": ["proxy", "network sessions", "browser automation", "AI agents", "spend controls"],
+  "keywords": ["proxy", "socks5", "network sessions", "browser automation", "AI agents", "playwright", "puppeteer", "browser-use", "stagehand", "rebrowser", "camoufox", "spend controls"],
   "license": "MIT",
-  "privacy_policies": ["https://nexalayer.net/privacy.html"],
+  "privacy_policies": ["https://www.nexalayer.net/privacy"],
   "compatibility": {
     "platforms": ["darwin", "win32", "linux"],
     "runtimes": {
@@ -43,7 +43,7 @@
     "api_key": {
       "type": "string",
       "title": "NexaLayer API Key",
-      "description": "Request an API key and one-time trial at https://nexalayer.net/agents?source=smithery",
+      "description": "Request an API key and one-time trial at https://www.nexalayer.net/agents/?source=smithery",
       "sensitive": true,
       "required": true
     },

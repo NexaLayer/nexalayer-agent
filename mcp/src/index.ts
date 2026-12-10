@@ -15,7 +15,7 @@ import {
   toolErrorResult,
 } from './support.js';
 
-export const MCP_VERSION = '0.2.0';
+export const MCP_VERSION = '0.2.1';
 const ring = new RequestRing(20);
 
 const baseUrl = (process.env.NEXALAYER_BASE_URL ?? 'https://api.nexalayer.net/v1').replace(/\/$/, '');
