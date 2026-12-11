@@ -1,5 +1,7 @@
 # NexaLayer Agent
 
+[![NexaLayer/nexalayer-agent MCP server](https://glama.ai/mcp/servers/NexaLayer/nexalayer-agent/badges/score.svg)](https://glama.ai/mcp/servers/NexaLayer/nexalayer-agent)
+
 NexaLayer MCP Server — a Model Context Protocol (MCP) server that lets AI agents create and manage proxy sessions with budget guardrails.
 
 The MCP implementation is in [`mcp/`](./mcp/), with its source entry point at [`mcp/src/index.ts`](./mcp/src/index.ts). The published package builds that file to the runtime entry path `mcp/dist/index.js`.
