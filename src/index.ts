@@ -1,3 +1,4 @@
+import { startExitObservation } from './modules/session/exit-observation';
 import { buildApp, prisma } from './app';
 import { env } from './config/env';
 import { startTrialClaimMonitor } from './modules/account/trial-monitor.service';
@@ -22,10 +23,12 @@ async function main() {
     const stopTrialClaimMonitor = startTrialClaimMonitor(app.log);
     const stopStatusMonitor = startStatusMonitor(app.log);
     const stopUpstreamCleanup = startUpstreamCleanupWorker(app.log);
+    const stopExitObservation = startExitObservation(app.log);
     app.addHook('onClose', async () => {
       stopTrialClaimMonitor();
       stopStatusMonitor();
       stopUpstreamCleanup();
+      stopExitObservation();
     });
 
     await app.listen({

@@ -37,6 +37,7 @@ import {
   supportAdminRoutes,
   supportTicketRoutes,
 } from './modules/support/support.routes';
+import { routeCorrection } from './utils/route-correction';
 import { checkBackendReachable } from './modules/support/status.service';
 
 export const prisma = new PrismaClient();
@@ -167,15 +168,17 @@ export async function buildApp() {
     prefix: `${API_PREFIX}/proxy-pools`,
   });
 
-  app.setNotFoundHandler((request, reply) =>
-    sendError(
+  app.setNotFoundHandler((request, reply) => {
+    const path = request.url.split('?')[0];
+    const correction = routeCorrection(path);
+    return sendError(
       reply,
       ERROR_CODES.ROUTE_NOT_FOUND,
-      'Route not found',
-      { method: request.method, path: request.url.split('?')[0] },
+      correction ? `Route not found. ${correction.message}` : 'Route not found',
+      { method: request.method, path, ...correction?.details },
       request.startTime
-    )
-  );
+    );
+  });
 
   return app;
 }

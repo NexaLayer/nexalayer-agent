@@ -1,3 +1,4 @@
+import { exitObservationEnabled, formatExitObservation, type ExitState } from './exit-observation';
 import { prisma } from '../../app';
 import { mapBackendError } from '../../gateway/error-mapper';
 import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
@@ -68,6 +69,10 @@ export async function createSession(
   input: CreateSessionRequest,
   idempotencyKey?: string
 ) {
+  if (input.continuity === 'strict' && !exitObservationEnabled()) {
+    throw new AppError(ERROR_CODES.EXIT_IP_UNVERIFIED, 'Exit observation is disabled');
+  }
+
   assertProtocolSupported(input.session_type, input.protocol);
   const agent = await prisma.agentApp.findUnique({
     where: { id: agentId },
@@ -135,6 +140,7 @@ export async function createSession(
         cityCode: input.city_code,
         ispType: input.isp_type,
         rotationMode: input.rotation_mode,
+        continuity: input.continuity,
         rotationIntervalSec: input.rotation_interval_sec,
         identityId: input.identity_id,
         identityPool: input.identity_pool,
@@ -219,6 +225,7 @@ export async function createSession(
         cityCode: input.city_code,
         ispType: input.isp_type,
         rotationMode: input.rotation_mode,
+        continuity: input.continuity,
         rotationIntervalSec: input.rotation_interval_sec,
         identityId: input.identity_id,
         identityPool: input.identity_pool,
@@ -839,6 +846,19 @@ export async function getSession(
     );
   }
 
+  if (includeCredentials && session.status === SESSION_STATUS.ACTIVE && session.continuity === 'strict') {
+    if (session.exitContinuityLost) {
+      throw new AppError(ERROR_CODES.EXIT_IP_CHANGED, 'The session exit IP changed. Restart the workflow with a new exit.', {
+        exit_observation: formatExitObservation(session),
+      });
+    }
+    if (!exitObservationEnabled() || !session.exitIp || session.exitProbeError) {
+      throw new AppError(ERROR_CODES.EXIT_IP_UNVERIFIED, 'The session exit IP could not be verified.', {
+        exit_observation: formatExitObservation(session),
+      });
+    }
+  }
+
   const formatted = formatSession(
     session,
     includeCredentials
@@ -951,6 +971,7 @@ export async function getSessionUsage(
 
   return {
     session_id: session.sessionId,
+    exit_observation: formatExitObservation(session),
     traffic,
     requests: {
       total: session.requestsCount,
@@ -1075,6 +1096,10 @@ export async function rotateSession(
           ? encrypt(proxyInfo.password)
           : session.proxyPasswordEnc,
         proxyProtocol: proxyInfo.protocol,
+        exitIp: null,
+        exitCheckedAt: null,
+        exitProbeError: null,
+        exitContinuityLost: false,
         lastRotatedAt: new Date(),
         lastRotateReason: reason,
       },
@@ -1301,7 +1326,7 @@ export async function addWhitelist(
 }
 
 function formatSession(
-  session: {
+  session: ExitState & {
     sessionId: string;
     sessionType: string;
     status: string;
@@ -1335,10 +1360,14 @@ function formatSession(
   },
   includeCredentials = true
 ) {
+  const exitObservation = formatExitObservation(session);
+  includeCredentials = includeCredentials && (session.continuity !== 'strict'
+    || (exitObservationEnabled() && !!session.exitIp && !session.exitProbeError && !session.exitContinuityLost));
   return {
     session_id: session.sessionId,
     session_type: session.sessionType,
     status: session.status,
+    exit_observation: exitObservation,
     proxy:
       session.status === SESSION_STATUS.ACTIVE
         ? {

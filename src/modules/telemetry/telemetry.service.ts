@@ -1,3 +1,5 @@
+import { formatExitObservation } from '../session/exit-observation';
+import type { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../app';
 import { AppError } from '../../utils/response';
@@ -14,6 +16,7 @@ const RISK_EVENTS = new Set([
   'block',
   'rate_limit',
   'timeout',
+  'validation_failed',
 ]);
 
 export async function reportEvent(
@@ -32,35 +35,49 @@ export async function reportEvent(
     );
   }
 
-  const riskLevel = computeRiskLevel(input);
+  const eventType = (input.event_type === 'custom' || input.event_type === 'success')
+    && input.metadata?.validation_failed === true
+    ? 'validation_failed'
+    : input.event_type;
+  const riskLevel = computeRiskLevel(eventType);
   const blockProbability = computeBlockProbability(
     input
   );
 
-  await prisma.agentTelemetry.create({
-    data: {
-      agentId,
-      sessionId,
-      eventType: input.event_type,
-      statusCode: input.status_code,
-      targetHost: input.target_host,
-      latencyMs: input.latency_ms,
-      errorMessage: input.error_message,
-      riskLevel,
-      blockProbability,
-      metadata: (input.metadata ?? {}) as Record<
-        string,
-        string | number | boolean
-      >,
-    },
-  });
+  await prisma.$transaction(async (tx) => {
+    // Serialize health updates for this session and commit the event with its counters.
+    await tx.agentSession.update({
+      where: { id: session.id },
+      data: {
+        requestsCount: { increment: 1 },
+        bytesUsed: { increment: BigInt(reportedBytes(input)) },
+      },
+    });
+    await tx.agentTelemetry.create({
+      data: {
+        agentId,
+        sessionId,
+        eventType,
+        statusCode: input.status_code,
+        targetHost: input.target_host,
+        latencyMs: input.latency_ms,
+        errorMessage: input.error_message,
+        riskLevel,
+        blockProbability,
+        metadata: (input.metadata ?? {}) as Record<
+          string,
+          string | number | boolean
+        >,
+      },
+    });
 
-  await updateSessionHealth(
-    session.id,
-    input.event_type,
-    riskLevel,
-    reportedBytes(input)
-  );
+    await updateSessionHealth(
+      tx,
+      session.id,
+      eventType,
+      riskLevel
+    );
+  });
 
   return {
     recorded: true,
@@ -101,6 +118,13 @@ export async function getSessionHealth(
       consecutiveFailures: true,
       lastErrorType: true,
       totalEvents: true,
+      continuity: true,
+      exitIp: true,
+      exitChangeCount: true,
+      exitChangedAt: true,
+      exitCheckedAt: true,
+      exitProbeError: true,
+      exitContinuityLost: true,
     },
   });
 
@@ -111,20 +135,52 @@ export async function getSessionHealth(
     );
   }
 
-  const recentEvents = await prisma.agentTelemetry.findMany({
-    where: { sessionId, agentId },
-    orderBy: { createdAt: 'desc' },
-    take: 20,
-    select: {
-      eventType: true,
-      statusCode: true,
-      latencyMs: true,
-      riskLevel: true,
-      createdAt: true,
-    },
-  });
+  const windowHours = 24;
+  const [recentEvents, grouped] = await Promise.all([
+    prisma.agentTelemetry.findMany({
+      where: { sessionId, agentId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: {
+        eventType: true,
+        targetHost: true,
+        statusCode: true,
+        latencyMs: true,
+        riskLevel: true,
+        createdAt: true,
+      },
+    }),
+    prisma.agentTelemetry.groupBy({
+      by: ['targetHost', 'eventType'],
+      where: {
+        sessionId,
+        agentId,
+        targetHost: { not: null },
+        createdAt: { gte: new Date(Date.now() - windowHours * 60 * 60 * 1000) },
+      },
+      _count: { _all: true },
+    }),
+  ]);
 
-  const recommendation = getRecommendation(
+  const targets = new Map<string, { total: number; success: number; captcha: number; block: number; timeout: number; validation_failed: number }>();
+  for (const row of grouped) {
+    const host = row.targetHost?.trim().toLowerCase().replace(/\.$/, '');
+    if (!host) continue;
+    const counts = targets.get(host) ?? {
+      total: 0, success: 0, captcha: 0, block: 0, timeout: 0, validation_failed: 0,
+    };
+    const count = row._count._all;
+    counts.total += count;
+    if (!RISK_EVENTS.has(row.eventType)) counts.success += count;
+    if (row.eventType === 'captcha' || row.eventType === 'block' ||
+        row.eventType === 'timeout' || row.eventType === 'validation_failed') {
+      counts[row.eventType] += count;
+    }
+    targets.set(host, counts);
+  }
+
+  const continuityLost = session.continuity === 'strict' && session.exitContinuityLost;
+  const recommendation = continuityLost ? HEALTH_RECOMMENDATION.ROTATE_NOW : getRecommendation(
     session.healthScore,
     session.consecutiveFailures
   );
@@ -138,8 +194,21 @@ export async function getSessionHealth(
     last_error_type: session.lastErrorType,
     total_events: session.totalEvents,
     recommendation,
+    exit_observation: formatExitObservation(session),
+    ...(continuityLost ? { continuity_error: ERROR_CODES.EXIT_IP_CHANGED } : {}),
+    target_window_hours: windowHours,
+    targets: [...targets.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([host, counts]) => ({
+      target_host: host,
+      total_events: counts.total,
+      success_rate: counts.success / counts.total,
+      challenge_rate: counts.captcha / counts.total,
+      block_rate: counts.block / counts.total,
+      timeout_rate: counts.timeout / counts.total,
+      validation_failure_rate: counts.validation_failed / counts.total,
+    })),
     recent_events: recentEvents.map((e) => ({
       event_type: e.eventType,
+      target_host: e.targetHost,
       status_code: e.statusCode,
       latency_ms: e.latencyMs,
       risk_level: e.riskLevel,
@@ -148,23 +217,9 @@ export async function getSessionHealth(
   };
 }
 
-function computeRiskLevel(
-  input: ReportEventRequest
-): string {
-  if (
-    input.event_type === 'block' ||
-    input.event_type === 'captcha'
-  ) {
-    return RISK_LEVEL.HIGH;
-  }
-  if (
-    input.event_type === 'rate_limit' ||
-    input.event_type === 'http_error' ||
-    input.event_type === 'timeout'
-  ) {
-    return RISK_LEVEL.MEDIUM;
-  }
-  return RISK_LEVEL.LOW;
+function computeRiskLevel(eventType: string): string {
+  if (eventType === 'block' || eventType === 'captcha') return RISK_LEVEL.HIGH;
+  return RISK_EVENTS.has(eventType) ? RISK_LEVEL.MEDIUM : RISK_LEVEL.LOW;
 }
 
 function computeBlockProbability(
@@ -183,12 +238,12 @@ function computeBlockProbability(
 }
 
 async function updateSessionHealth(
+  tx: Prisma.TransactionClient,
   sessionDbId: number,
   eventType: string,
-  riskLevel: string,
-  bytesUsed: number
+  riskLevel: string
 ): Promise<void> {
-  const session = await prisma.agentSession.findUnique({
+  const session = await tx.agentSession.findUnique({
     where: { id: sessionDbId },
     select: {
       healthScore: true,
@@ -228,7 +283,7 @@ async function updateSessionHealth(
     ? session.consecutiveFailures + 1
     : 0;
 
-  await prisma.agentSession.update({
+  await tx.agentSession.update({
     where: { id: sessionDbId },
     data: {
       totalEvents: newTotalEvents,
@@ -239,8 +294,6 @@ async function updateSessionHealth(
       consecutiveFailures: newConsecFailures,
       riskLevel: riskLevel,
       lastErrorType: isFailure ? eventType : null,
-      requestsCount: { increment: 1 },
-      bytesUsed: { increment: BigInt(bytesUsed) },
     },
   });
 }

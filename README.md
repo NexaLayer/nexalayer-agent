@@ -210,3 +210,41 @@ customers. Counts cover the requested range. The response caps operation and
 session detail per customer and flags truncation. A 202 counts as accepted,
 and provisioning success or failure is recorded separately. Session status is
 the current state of sessions created or updated within the range.
+
+### Exit continuity and target health
+
+Set `SESSION_EXIT_OBSERVATION_ENABLED=true` on the API service to sample
+active sessions through the HTTPS ipify echo endpoint, approximately once
+per minute. The echo service sees the proxy exit IP. Apply the Prisma
+migration before starting the updated API. A failed probe preserves the
+last observed IP and reports `exit_unobservable`.
+
+GET session, health, and usage expose `exit_observation`, including the
+latest IP, change count, and last change time. Detected changes appear as
+`exit_ip_changed` in health's recent events. An explicit dynamic rotation
+starts a new baseline and keeps the historical change count.
+
+Create a fixed session with `continuity: "strict"` to require an observed
+baseline before reading credentials. Credential reads return
+`EXIT_IP_UNVERIFIED` (503) when observation is unavailable and
+`EXIT_IP_CHANGED` (409) after a detected change. Health exposes
+`continuity_error` for a detected change. Restart the workflow after
+explicitly rotating a dynamic session or replacing a static session.
+Sampling measures the exit used for the echo endpoint at check time.
+Traffic sent directly with previously issued credentials stays outside
+the API's control.
+
+Health also returns `targets` and `target_window_hours`. Each target row
+uses reported events for that hostname in the previous 24 hours as its
+denominator, and rates are fractions from 0 to 1. To count a response
+that fails application validation, submit a single `custom` or `success`
+event with `metadata: {"validation_failed": true}`, the actual status
+code, and `target_host`. For a CAPTCHA challenge, report `captcha`
+instead. MCP health returns the same API fields.
+
+Run `npm run build`, `npm run test:unit`, and `npm --prefix mcp run check`
+locally. For an end-to-end check, use a test database and controlled proxy
+sessions. Enable observation, verify a baseline, then change the proxy's
+exit and check health and strict credential reads after the next probe.
+Report success and validation failure for one test host and a CAPTCHA
+for another, then compare the two health rows.

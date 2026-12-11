@@ -70,3 +70,21 @@ describe('session usage', () => {
     });
   });
 });
+
+describe('strict session credential reads', () => {
+  it.each([
+    { exitIp: '192.0.2.2', exitContinuityLost: true, code: 'EXIT_IP_CHANGED' },
+    { exitIp: null, exitContinuityLost: false, code: 'EXIT_IP_UNVERIFIED' },
+  ])('returns $code for an unsafe credential read', async ({ code, ...exit }) => {
+    vi.stubEnv('SESSION_EXIT_OBSERVATION_ENABLED', 'true');
+    try {
+      sessionFindFirst.mockResolvedValueOnce({
+        sessionId: 'ses_strict', status: 'active', continuity: 'strict', ...exit,
+      });
+      const { getSession } = await import('../../src/modules/session/session.service');
+      await expect(getSession(7, 'ses_strict', true)).rejects.toMatchObject({ code });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

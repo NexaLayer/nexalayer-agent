@@ -136,6 +136,7 @@ server.tool('nexalayer_list_products', 'List a compact catalog of current produc
 
 server.tool('nexalayer_create_session', `Create a paid network session. This action incurs charges against the account balance. Configure a budget first and obtain owner approval for autonomous spend. The create API does not honor include_credentials and omits proxy credentials; read the session with include_credentials=true. ${CREDENTIALS_NOTE} PRICE_MISMATCH (409: re-read prices, retry once). BUDGET_EXCEEDED and INSUFFICIENT_BALANCE (402: ask the owner, don't retry).`, {
   session_type: z.enum(['dynamic', 'static']),
+  continuity: z.enum(['observe', 'strict']).optional(),
   product_no: z.string(),
   protocol: z.enum(['socks5', 'http']).default('socks5'),
   quantity: z.number().int().positive().default(1),
@@ -160,7 +161,7 @@ server.tool('nexalayer_terminate_session', 'Terminate a session and release its 
   session_id: z.string(),
 }, destructiveWrite, async ({ session_id }) => result(await api('DELETE', `/sessions/${encodeURIComponent(session_id)}`)));
 
-server.tool('nexalayer_session_health', 'Read health score and rotation recommendation for a session.', {
+server.tool('nexalayer_session_health', 'Read session health, observed exit continuity, and 24-hour target-site rates.', {
   session_id: z.string(),
 }, readOnly, async ({ session_id }) => result(await api('GET', `/sessions/${encodeURIComponent(session_id)}/health`)));
 

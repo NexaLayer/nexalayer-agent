@@ -220,6 +220,13 @@ model AgentSession {
   proxyUsername       String?   @map("proxy_username") @db.VarChar(100)
   proxyPasswordEnc    String?   @map("proxy_password_enc") @db.VarChar(256)
   proxyProtocol       String    @default("socks5") @map("proxy_protocol") @db.VarChar(10)
+  continuity          String    @default("observe") @db.VarChar(10)
+  exitIp              String?   @map("exit_ip") @db.VarChar(45)
+  exitChangeCount     Int       @default(0) @map("exit_change_count")
+  exitChangedAt       DateTime? @map("exit_changed_at") @db.Timestamptz
+  exitCheckedAt       DateTime? @map("exit_checked_at") @db.Timestamptz
+  exitProbeError      String?   @map("exit_probe_error") @db.VarChar(50)
+  exitContinuityLost  Boolean   @default(false) @map("exit_continuity_lost")
   countryCode         String?   @map("country_code") @db.VarChar(10)
   cityCode            String?   @map("city_code") @db.VarChar(20)
   ispType             String?   @map("isp_type") @db.VarChar(20)

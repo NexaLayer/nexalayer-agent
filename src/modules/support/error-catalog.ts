@@ -96,6 +96,16 @@ const DEFS: Record<string, Def> = {
     description: 'No session with this id exists for this account.',
     agent_steps: ['List sessions with GET /v1/sessions and use an id from that list.'],
   },
+  [C.EXIT_IP_CHANGED]: {
+    category: 'conflict', retryable: false, suggested_action: 'do_not_retry',
+    description: 'A strict session lost exit IP continuity.',
+    agent_steps: ['Stop the current workflow. With owner approval where required, explicitly rotate a dynamic session or replace a static session, then restart the workflow.'],
+  },
+  [C.EXIT_IP_UNVERIFIED]: {
+    category: 'upstream', retryable: true, retry_after: 60, suggested_action: 'wait_and_retry',
+    description: 'Strict session exit observation is pending or unavailable.',
+    agent_steps: ['Check session health for the exit observation status. If observation is disabled, ask the service operator.'],
+  },
   [C.SESSION_EXPIRED]: {
     category: 'not_found', retryable: false, suggested_action: 'recreate_session',
     description: 'The session has expired.',

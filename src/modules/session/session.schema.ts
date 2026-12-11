@@ -1,6 +1,7 @@
 import { z } from 'zod/v3';
 
 export const createSessionSchema = z.object({
+  continuity: z.enum(['observe', 'strict']).optional(),
   session_type: z.enum(['static', 'dynamic']),
   product_no: z.string().min(1),
   provisioning_mode: z
@@ -27,6 +28,13 @@ export const createSessionSchema = z.object({
   identity_id: z.string().uuid().optional(),
   identity_pool: z.string().max(50).optional(),
 }).superRefine((value, ctx) => {
+  if (value.continuity === 'strict' && value.rotation_mode !== 'fixed') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['continuity'],
+      message: 'Strict continuity requires fixed rotation mode',
+    });
+  }
   if (
     value.session_type === 'static' &&
     !Number.isInteger(value.quantity)
