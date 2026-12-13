@@ -36,6 +36,15 @@ describe('error catalog', () => {
     expect(ERROR_CATALOG.PRICE_MISMATCH.side_effects).toEqual({ charged: false, order_created: false, session_state_changed: false });
     expect(ERROR_CATALOG.BACKEND_ERROR.side_effects.charged).toBe('unknown');
   });
+
+  it('covers trial credit denial, session limits, and paused trial access', () => {
+    expect(ERROR_CATALOG.TRIAL_NOT_ELIGIBLE.description).toBe(
+      'The account is not eligible for trial credit, the trial session is outside trial limits, or trial access is paused.',
+    );
+    expect(ERROR_CATALOG.TRIAL_NOT_ELIGIBLE.agent_steps.join(' ')).toContain(
+      'Check your balance and the trial limits',
+    );
+  });
 });
 
 describe('error envelope', () => {

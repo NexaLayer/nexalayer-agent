@@ -43,7 +43,7 @@
     "api_key": {
       "type": "string",
       "title": "NexaLayer API Key",
-      "description": "Request an API key and one-time trial at https://www.nexalayer.net/agents/?source=smithery",
+      "description": "Request an API key at https://www.nexalayer.net/agents/?source=smithery. Eligible new accounts may receive up to $1 in trial credit, subject to availability.",
       "sensitive": true,
       "required": true
     },
