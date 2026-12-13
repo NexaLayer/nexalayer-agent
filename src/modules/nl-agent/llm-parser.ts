@@ -501,7 +501,7 @@ export async function llmParse(
   return null;
 }
 
-const CHAT_SYSTEM_PROMPT = `You are NexaLayer AI assistant, a helpful assistant for the NexaLayer proxy network management platform (ZTProxy / 纵横代理).
+const CHAT_SYSTEM_PROMPT = `You are NexaLayer AI assistant, a helpful assistant for the NexaLayer proxy network management platform.
 
 You can answer general questions about:
 - IP proxies (residential, datacenter, ISP, static, dynamic)

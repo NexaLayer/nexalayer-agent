@@ -43,6 +43,11 @@ describe('MCP include_credentials contract', () => {
     expect(create).toContain("api('POST', '/sessions', body, idempotency_key)");
   });
 
+  it('allows fractional quantity so trial dynamic sessions can request 0.2 GB', () => {
+    expect(create).toContain('quantity: z.number().positive().default(1)');
+    expect(create).not.toContain('quantity: z.number().int().positive().default(1)');
+  });
+
   it('passes include_credentials through on get and rotate, defaulting to false', () => {
     for (const block of [getSession, rotate]) {
       expect(block).toContain('include_credentials: z.boolean().default(false)');

@@ -76,8 +76,14 @@ const DEFS: Record<string, Def> = {
   },
   [C.TRIAL_NOT_ELIGIBLE]: {
     category: 'rate_limit', retryable: false, suggested_action: 'do_not_retry',
-    description: 'This email, device, or network is not eligible for another trial credit.',
-    agent_steps: ['Do not retry. Ask the owner to top up instead.'],
+    description: 'The account is not eligible for trial credit, the trial session is outside trial limits, or trial access is paused.',
+    agent_steps: [
+      'Do not retry the same request.',
+      'Check your balance and the trial limits, use a funded balance, or contact support for an eligibility review.',
+    ],
+    owner_steps: [
+      'Check your balance and the trial limits, use a funded balance, or contact support for an eligibility review.',
+    ],
   },
   [C.INSUFFICIENT_BALANCE]: {
     category: 'payment', retryable: false, suggested_action: 'ask_owner_to_top_up',

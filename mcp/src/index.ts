@@ -139,7 +139,9 @@ server.tool('nexalayer_create_session', `Create a paid network session. This act
   continuity: z.enum(['observe', 'strict']).optional(),
   product_no: z.string(),
   protocol: z.enum(['socks5', 'http']).default('socks5'),
-  quantity: z.number().int().positive().default(1),
+  // Dynamic sessions accept fractional GB (e.g. 0.2 for trial). Static still
+  // requires an integer; the API rejects fractional static quantity.
+  quantity: z.number().positive().default(1),
   country_code: z.string().optional(),
   duration: z.number().int().positive().optional(),
   idempotency_key: z.string().min(1).max(64),
