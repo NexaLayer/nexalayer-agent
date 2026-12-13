@@ -27,3 +27,17 @@ it('enforces active, rolling, cooldown and product limits', () => {
   for (const diff of [{dynamic:false},{quantity:1},{amount:2},{active:1},{daily:3},{elapsedMs:59999}])
     expect(trialLimitReason({...ok,...diff})).toBeTruthy();
 });
+
+import { trialSignals } from '../../src/modules/account/trial-signals';
+it('alerts on clusters without exporting raw identifiers or alerting on an SDK alone', () => {
+  const now = Date.now();
+  const createdAt = new Date(now - 900000);
+  const accounts = [1,2,3].map(id => ({id, createdAt, metadata:{}, trialBalance:1,
+    apiLogs:[{createdAt,ipAddress:'private-ip',userAgent:'private-ua'}],sessions:[]}));
+  expect(trialSignals(accounts, now)).toBeUndefined();
+  const result = trialSignals(accounts.map(a => ({...a,
+    sessions:[{createdAt,estimatedChargeUsd:0.91}]})), now);
+  expect(result?.rapid_spend_1h).toBe(3);
+  expect(JSON.stringify(result)).not.toContain('private');
+  expect(trialSignals(accounts.map(a => ({...a,metadata:{trial_decision:'disposable'}})), now)?.disposable_1h).toBe(3);
+});

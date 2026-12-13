@@ -409,9 +409,11 @@ export async function requestApiKeyByEmail(
   const apiSecretHash = await hashSecret(apiSecret);
   const domain = normalizedEmail.split('@').pop()!;
   let trialBalanceUsd = env.TRIAL_BALANCE;
-  if (!env.TRIAL_ENABLED || !context.installationId?.trim() ||
-      blockedDomain(domain, disposableEmailDomains())) trialBalanceUsd = 0;
   let blocked: string | undefined;
+  if (!env.TRIAL_ENABLED || !trialBalanceUsd) blocked = 'disabled';
+  else if (blockedDomain(domain, disposableEmailDomains())) blocked = 'disposable';
+  else if (!context.installationId?.trim()) blocked = 'missing_installation';
+  if (blocked) trialBalanceUsd = 0;
   const trialExpiresAt = new Date(
     Date.now() + env.TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000
   );
@@ -446,6 +448,7 @@ export async function requestApiKeyByEmail(
             isTrial: trialBalanceUsd > 0,
             metadata: {
               signup_source: 'email_api_key',
+              trial_decision: blocked ?? (claimContext ? 'granted' : 'network_or_device_limit'),
               acquisition_source:
                 input.acquisition_source ?? 'direct',
             },
@@ -506,7 +509,7 @@ export async function requestApiKeyByEmail(
   if (trialBalanceUsd > 0) {
     void checkTrialClaimSurge(console).catch(() => console.error('Trial surge check failed'));
   }
-  if (blocked) {
+  if (blocked === 'trial_budget_exhausted' || blocked === 'trial_domain_cluster') {
     void sendOpsAlert(OPS_ALERT_EVENTS.TRIAL_CLAIM_SURGE, 'warning',
       { reason: blocked }, { dedupeKey: blocked }).catch(() => console.error('Trial alert failed'));
   }

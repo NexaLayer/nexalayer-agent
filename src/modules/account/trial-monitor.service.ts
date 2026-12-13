@@ -1,3 +1,4 @@
+import { trialSignals } from './trial-signals';
 import { prisma } from '../../app';
 import { env } from '../../config/env';
 import { OPS_ALERT_EVENTS, sendOpsAlert } from '../ops/ops-alert.service';
@@ -43,9 +44,34 @@ export async function checkTrialClaimSurge(logger: MonitorLogger): Promise<void>
   );
 }
 
+async function checkSignupBehavior(logger: MonitorLogger) {
+  const now = Date.now();
+  const accounts = await prisma.agentApp.findMany({
+    where: { createdAt: { gte: new Date(now - 3600000) } },
+    take: 200, orderBy: { createdAt: 'desc' },
+    select: {
+      id: true, createdAt: true, trialBalance: true, metadata: true,
+      apiLogs: { take: 30, orderBy: { createdAt: 'asc' },
+        select: { createdAt: true, ipAddress: true, userAgent: true } },
+      sessions: { take: 10, orderBy: { createdAt: 'asc' },
+        where: { status: { notIn: ['error','failed','cancelled','creating'] } },
+        select: { createdAt: true, estimatedChargeUsd: true } },
+    },
+  });
+  const signals = trialSignals(accounts, now);
+  if (!signals) return;
+  const delivery = await sendOpsAlert('TRIAL_SIGNUP_BEHAVIOR', 'warning', signals, { logger });
+  if (!delivery.deduped) {
+    await prisma.agentEvent.create({ data: {
+      eventType: 'trial_behavior_alert',
+      payload: { ...signals, channels: delivery.channels, failures: delivery.failures.length },
+    } });
+  }
+}
+
 export function startTrialClaimMonitor(logger: MonitorLogger): () => void {
   const check = () => {
-    void checkTrialClaimSurge(logger).catch((error) => {
+    void Promise.all([checkSignupBehavior(logger), checkTrialClaimSurge(logger)]).catch((error) => {
       logger.error(
         { error: error instanceof Error ? error.message : String(error) },
         'Trial claim monitor failed'
