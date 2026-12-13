@@ -1,3 +1,4 @@
+import { env } from '../../config/env';
 import { exitObservationEnabled, formatExitObservation, type ExitState } from './exit-observation';
 import { prisma } from '../../app';
 import { mapBackendError } from '../../gateway/error-mapper';
@@ -17,6 +18,7 @@ import {
   ListSessionsQuery,
 } from './session.schema';
 import { shouldReleaseStaticResource } from './session-lifecycle';
+import { confirmedPayment } from '../account/trial-policy';
 import { createBudgetedSession } from '../account/budget.service';
 import { refundableCharge } from '../../utils/billing';
 import {
@@ -120,6 +122,17 @@ export async function createSession(
     agent.backendUsername,
     backendPassword
   );
+  const claim = await prisma.agentTrialClaim.findFirst({
+    where: { agentId }, select: { id: true },
+  });
+  // INIT is also a positive ledger entry. Only real settled payments unlock purchase.
+  const trial = claim && !confirmedPayment(
+    (await backend.getTransactions(userToken, { type: 'cash_recharge', page_size: 100 })).items,
+    agent.backendUserId
+  ) ? { quantity: input.quantity ?? 1 } : undefined;
+  if (trial && env.TRIAL_PAUSED_AGENT_IDS.has(String(agentId))) {
+    throw new AppError(ERROR_CODES.TRIAL_NOT_ELIGIBLE, 'Trial access is paused. Contact support for review.');
+  }
   if (input.provisioning_mode === 'existing') {
     const product =
       input.session_type === SESSION_TYPE.DYNAMIC
@@ -129,8 +142,7 @@ export async function createSession(
             input.session_type
           )
         : undefined;
-    const session = await prisma.agentSession.create({
-      data: {
+    const session = await createBudgetedSession(agentId, 0, {
         sessionId,
         agentId,
         sessionType: input.session_type,
@@ -147,8 +159,7 @@ export async function createSession(
         backendProductNo: product?.backendProductNo ?? input.product_no,
         backendOrderNo: input.resource_id,
         provisioningMode: 'existing',
-      },
-    });
+      }, trial);
 
     provisionExistingSessionAsync(
       session.id,
@@ -232,7 +243,7 @@ export async function createSession(
         backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
         estimatedChargeUsd: estimatedAmountUsd,
-    }
+    }, trial
   );
 
   provisionSessionAsync(

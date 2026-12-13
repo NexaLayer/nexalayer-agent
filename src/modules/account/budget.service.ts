@@ -1,4 +1,7 @@
 import { Prisma } from '@prisma/client';
+import { env } from '../../config/env';
+import { trialLimitReason } from './trial-policy';
+import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
 import { prisma } from '../../app';
 import { AppError } from '../../utils/response';
 import { ERROR_CODES } from '../../config/constants';
@@ -111,13 +114,37 @@ export async function assertBudgetAllowsSpend(agentId: number, amountUsd: number
 export async function createBudgetedSession(
   agentId: number,
   amountUsd: number,
-  data: Prisma.AgentSessionUncheckedCreateInput
+  data: Prisma.AgentSessionUncheckedCreateInput,
+  trial?: { quantity: number }
 ) {
   let blockedDetails: Record<string, unknown> | null = null;
   const session = await prisma.$transaction(async (tx) => {
     // Serialize spend reservations for one API Key so simultaneous agents
     // cannot each pass the same remaining-budget check.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${agentId})`;
+    if (trial) {
+      const now = Date.now();
+      const active = await tx.agentSession.count({
+        where: { agentId, status: { in: ['active','creating'] } },
+      });
+      const attempts = await tx.agentSession.findMany({
+        where: { agentId, createdAt: { gte: new Date(now - 86400000) } },
+        select: { createdAt: true }, orderBy: { createdAt: 'desc' },
+        take: env.TRIAL_MAX_SESSIONS_PER_DAY,
+      });
+      const existing = data.provisioningMode === 'existing';
+      const reason = trialLimitReason({
+        dynamic: data.sessionType === 'dynamic' &&
+          toPublicDynamicProductNo(data.backendProductNo ?? '') === 'dynamic_2',
+        quantity: existing ? 0.2 : trial.quantity, amount: existing ? 1 : amountUsd,
+        active, daily: attempts.length,
+        elapsedMs: attempts.length ? now - attempts[0].createdAt.getTime() : Infinity,
+        maxActive: env.TRIAL_MAX_ACTIVE_SESSIONS, maxDaily: env.TRIAL_MAX_SESSIONS_PER_DAY,
+        cooldown: env.TRIAL_SESSION_COOLDOWN_SECONDS,
+      });
+      if (reason) throw new AppError(ERROR_CODES.TRIAL_NOT_ELIGIBLE, reason);
+    }
+    if (data.provisioningMode === 'existing') return tx.agentSession.create({ data });
     const policy = await tx.agentBudgetPolicy.findUnique({ where: { agentId } });
     if (policy?.pausedAt) {
       throw new AppError(ERROR_CODES.BUDGET_EXCEEDED, 'API key spending is paused', {

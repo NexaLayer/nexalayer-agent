@@ -1019,7 +1019,7 @@ export async function renewStaticOrder(
 
 export async function getTransactions(
   userToken: string,
-  params: { page?: number; page_size?: number; order_no?: string }
+  params: { page?: number; page_size?: number; order_no?: string; type?: "cash_recharge" }
 ): Promise<{
   items: Record<string, unknown>[];
   total: number;
@@ -1030,6 +1030,7 @@ export async function getTransactions(
     qs.set('page_size', String(params.page_size));
   }
   if (params.order_no) qs.set('order_no', params.order_no);
+  if (params.type) qs.set('type', params.type);
   const res = await fetchJson<
     BackendResponse<{
       items: Record<string, unknown>[];

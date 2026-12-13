@@ -75,7 +75,7 @@ export async function sendOpsAlert(
   if (previous !== undefined && now.getTime() - previous < windowMs) {
     return { deduped: true, channels: [], failures: [] };
   }
-  lastSent.set(key, now.getTime());
+
 
   const { value: safePayload } = redactDeep(payload);
   // Reserved fields go last so a payload can never overwrite them.
@@ -131,6 +131,7 @@ export async function sendOpsAlert(
       logger.error({ event, error: message }, 'Failed to send webhook ops alert');
     }
   }
+  if (result.channels.length) lastSent.set(key, now.getTime());
   return result;
 }
 

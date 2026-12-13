@@ -53,7 +53,15 @@ const envSchema = z.object({
 
   // Keep the default trial amount aligned with scripts/calibrate-trial-credit.mjs
   // and validate it against the live public product catalog before changing it.
-  TRIAL_BALANCE: z.coerce.number().positive().default(20.0),
+  TRIAL_PAUSED_AGENT_IDS: z.string().default('').transform(value =>
+    new Set(value.split(',').map(v => v.trim()).filter(Boolean))),
+  TRIAL_ENABLED: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
+  TRIAL_BALANCE: z.coerce.number().nonnegative().max(1).default(1),
+  TRIAL_HOURLY_BUDGET_USD: z.coerce.number().nonnegative().default(20),
+  TRIAL_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(50),
+  TRIAL_MAX_ACTIVE_SESSIONS: z.coerce.number().int().positive().default(1),
+  TRIAL_MAX_SESSIONS_PER_DAY: z.coerce.number().int().positive().default(3),
+  TRIAL_SESSION_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
   TRIAL_DURATION_DAYS: z.coerce.number().default(30),
   TRIAL_MAX_CLAIMS_PER_IP_PER_DAY: z.coerce.number().int().positive().default(3),
   TRIAL_MAX_CLAIMS_PER_DEVICE: z.coerce.number().int().positive().default(1),

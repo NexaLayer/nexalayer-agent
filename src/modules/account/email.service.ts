@@ -28,8 +28,8 @@ function buildText(input: ApiKeyEmailInput): string {
     '',
     `API Key: ${input.apiKey}`,
     '',
-    'New accounts receive a small one-time trial credit automatically; no support request is required.',
-    '新账号会自动获得一次性小额试用金，无需联系人工。',
+    'Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.',
+    '符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。',
     readyLine,
     '',
     'Use this key in the X-API-Key header. Keep it private.',
@@ -52,8 +52,8 @@ function buildHtml(input: ApiKeyEmailInput): string {
       <p>${readyLine}</p>
       <p style="margin:16px 0 8px">API Key</p>
       <pre style="padding:14px;border-radius:8px;background:#0f172a;color:#e2e8f0;white-space:pre-wrap">${escapeHtml(input.apiKey)}</pre>
-      <p>New accounts receive a small one-time trial credit automatically; no support request is required.</p>
-      <p>新账号会自动获得一次性小额试用金，无需联系人工。</p>
+      <p>Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.</p>
+      <p>符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。</p>
       <p>Use this key in the <code>X-API-Key</code> header. Keep it private.</p>
       <p>请在 <code>X-API-Key</code> 请求头中使用该密钥，并妥善保管。</p>
       <p>

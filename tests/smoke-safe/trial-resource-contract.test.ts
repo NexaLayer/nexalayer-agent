@@ -162,7 +162,7 @@ describe('trial resource contract', () => {
       'src/modules/account/trial-monitor.service.ts',
       'utf8'
     );
-    expect(envSource).toContain('TRIAL_BALANCE: z.coerce.number().positive().default(20.0)');
+    expect(envSource).toContain('TRIAL_BALANCE: z.coerce.number().nonnegative().max(1).default(1)');
     expect(envSource).toContain('TRIAL_ALERT_CLAIM_THRESHOLD: z.coerce.number().int().positive().default(5)');
     // Delivery moved to the shared ops-alert service; the monitor must still
     // raise TRIAL_CLAIM_SURGE through it, and the service must keep the legacy

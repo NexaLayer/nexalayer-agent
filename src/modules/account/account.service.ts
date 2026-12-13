@@ -27,7 +27,9 @@ import { getBalance } from '../billing/billing.service';
 import { sendApiKeyEmail } from './email.service';
 import { sendLoginCodeEmail } from './email.service';
 import { env } from '../../config/env';
-import { supportContactLine } from '../support/support-contact';
+import { checkTrialClaimSurge } from './trial-monitor.service';
+import { blockedDomain, grantBlock } from './trial-policy';
+import { sendOpsAlert, OPS_ALERT_EVENTS } from '../ops/ops-alert.service';
 import { maskApiKey } from '../../utils/api-key';
 
 const OPEN_AGENT_ID = 1474;
@@ -37,6 +39,7 @@ const LOGIN_CODE_RESEND_COOLDOWN_MS = 60 * 1000;
 const LOGIN_CODE_MAX_ATTEMPTS = 5;
 
 const DEFAULT_DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'euploading.com',
   '10minutemail.com',
   'dispostable.com',
   'guerrillamail.com',
@@ -78,24 +81,13 @@ function disposableEmailDomains(): Set<string> {
   return new Set([...DEFAULT_DISPOSABLE_EMAIL_DOMAINS, ...configured]);
 }
 
-function assertEmailAllowsTrial(email: string): void {
-  const domain = email.split('@')[1];
-  if (domain && disposableEmailDomains().has(domain)) {
-    throw new AppError(
-      ERROR_CODES.TRIAL_NOT_ELIGIBLE,
-      'This email provider is not eligible for automatic trial credit'
-    );
-  }
-}
-
-async function assertClaimLimits(
+async function claimEligibility(
   tx: Prisma.TransactionClient,
-  context: TrialRequestContext,
-  onAccountIdentified?: (agentId: number) => void
-): Promise<{ ipHash: string; deviceHash?: string }> {
+  context: TrialRequestContext
+): Promise<{ ipHash: string; deviceHash?: string } | undefined> {
   const ipHash = keyedHash(`ip:${context.ip}`);
   const deviceHash = context.installationId
-    ? keyedHash(`device:${context.installationId}`)
+    ? keyedHash(`device:${context.installationId.trim()}`)
     : undefined;
   const startOfUtcDay = new Date();
   startOfUtcDay.setUTCHours(0, 0, 0, 0);
@@ -118,19 +110,8 @@ async function assertClaimLimits(
       : Promise.resolve(0),
   ]);
 
-  if (ipClaims >= env.TRIAL_MAX_CLAIMS_PER_IP_PER_DAY) {
-    throw new AppError(
-      ERROR_CODES.TRIAL_NOT_ELIGIBLE,
-      `This network has reached its daily automatic trial limit. If you need help, ${supportContactLine()}.`
-    );
-  }
-  if (deviceHash && deviceClaims >= env.TRIAL_MAX_CLAIMS_PER_DEVICE) {
-    throw new AppError(
-      ERROR_CODES.TRIAL_NOT_ELIGIBLE,
-      `This device has already claimed the automatic trial. If you need help, ${supportContactLine()}.`
-    );
-  }
-
+  if (ipClaims >= env.TRIAL_MAX_CLAIMS_PER_IP_PER_DAY ||
+      (deviceHash && deviceClaims >= env.TRIAL_MAX_CLAIMS_PER_DEVICE)) return undefined;
   return { ipHash, deviceHash };
 }
 
@@ -417,7 +398,7 @@ export async function requestApiKeyByEmail(
     });
   }
 
-  assertEmailAllowsTrial(normalizedEmail);
+
 
   const backendAgentId = resolveBackendAgentId(
     input.referral_code
@@ -426,7 +407,11 @@ export async function requestApiKeyByEmail(
   const apiKey = generateApiKey();
   const apiSecret = generateApiSecret();
   const apiSecretHash = await hashSecret(apiSecret);
-  const trialBalanceUsd = env.TRIAL_BALANCE;
+  const domain = normalizedEmail.split('@').pop()!;
+  let trialBalanceUsd = env.TRIAL_BALANCE;
+  if (!env.TRIAL_ENABLED || !context.installationId?.trim() ||
+      blockedDomain(domain, disposableEmailDomains())) trialBalanceUsd = 0;
+  let blocked: string | undefined;
   const trialExpiresAt = new Date(
     Date.now() + env.TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000
   );
@@ -435,9 +420,20 @@ export async function requestApiKeyByEmail(
   try {
     agent = await prisma.$transaction(
       async (tx) => {
-        const claimContext = trialBalanceUsd > 0
-          ? await assertClaimLimits(tx, context)
-          : { ipHash: undefined, deviceHash: undefined };
+        if (trialBalanceUsd > 0) {
+          // READ COMMITTED ensures fresh totals after waiting for another grant.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('nexalayer:trial-grant', 0))`;
+          const now = Date.now();
+          const grants = await tx.agentTrialClaim.findMany({
+            where: { claimedAt: { gte: new Date(now - 86400000) } },
+            select: { claimedAt: true, claimedAmountUsd: true, normalizedEmail: true },
+          });
+          blocked = grantBlock(grants, now, domain, trialBalanceUsd,
+            env.TRIAL_HOURLY_BUDGET_USD, env.TRIAL_DAILY_BUDGET_USD);
+          if (blocked) trialBalanceUsd = 0;
+        }
+        const claimContext = trialBalanceUsd > 0 ? await claimEligibility(tx, context) : undefined;
+        if (!claimContext) trialBalanceUsd = 0;
         const created = await tx.agentApp.create({
           data: {
             name,
@@ -478,8 +474,8 @@ export async function requestApiKeyByEmail(
               normalizedEmail,
               emailHash,
               claimedAmountUsd: trialBalanceUsd,
-              ipHash: claimContext.ipHash,
-              deviceHash: claimContext.deviceHash,
+              ipHash: claimContext?.ipHash,
+              deviceHash: claimContext?.deviceHash,
             },
           });
         }
@@ -488,7 +484,7 @@ export async function requestApiKeyByEmail(
       },
       {
         isolationLevel:
-          Prisma.TransactionIsolationLevel.Serializable,
+          Prisma.TransactionIsolationLevel.ReadCommitted,
       }
     );
   } catch (err) {
@@ -507,6 +503,13 @@ export async function requestApiKeyByEmail(
     throw err;
   }
 
+  if (trialBalanceUsd > 0) {
+    void checkTrialClaimSurge(console).catch(() => console.error('Trial surge check failed'));
+  }
+  if (blocked) {
+    void sendOpsAlert(OPS_ALERT_EVENTS.TRIAL_CLAIM_SURGE, 'warning',
+      { reason: blocked }, { dedupeKey: blocked }).catch(() => console.error('Trial alert failed'));
+  }
   const { backendReady, backendSyncError } =
     await syncBackendUserForAgent({
       agentId: agent.id,

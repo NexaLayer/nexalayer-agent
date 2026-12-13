@@ -75,6 +75,8 @@ describe('sendOpsAlert', () => {
     env.OPS_ALERT_WEBHOOK_URL = 'https://hooks.example.test/y';
     fetchMock.mockRejectedValueOnce(new Error('network'));
     const failed = await sendOpsAlert('DEBIT_PROVISION_MISMATCH', 'critical', { a: 1 }, { logger, dedupeKey: 'other' });
+    const retry = await sendOpsAlert('DEBIT_PROVISION_MISMATCH', 'critical', {}, { logger, dedupeKey: 'other' });
+    expect(retry.channels).toEqual(['webhook']);
     expect(failed.failures[0]).toMatch(/webhook: network/);
   });
 });
