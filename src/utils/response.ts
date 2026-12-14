@@ -52,7 +52,7 @@ export function sendError(
   const request = reply.request;
   if (request) {
     request.errorCode = code;
-    request.activityReason = activityReason(code, details?.reason);
+    request.activityReason = activityReason(code, details, message);
   }
   if (
     error.retry_after !== null &&

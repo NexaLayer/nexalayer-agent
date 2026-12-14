@@ -100,6 +100,7 @@ export async function listCustomerActivity(input: unknown) {
       return {
         agent_id: agent.id,
         username: agent.backendUsername ?? agent.name,
+        client_name: agent.name,
         registered_at: agent.createdAt,
         ...totals,
         operations_truncated: agent.apiLogs.length > 500,
