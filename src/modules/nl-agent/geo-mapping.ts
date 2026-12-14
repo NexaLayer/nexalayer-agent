@@ -1206,6 +1206,37 @@ export function allCityCodesForName(
   return CITY_NAME_TO_CODES.get(name) ?? [];
 }
 
+function toAsciiLabel(label: string): string {
+  return label.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+}
+
+const CITY_CODE_ENGLISH_NAMES = new Map<string, string>();
+const ZH_CITY_ENGLISH_NAMES = new Map<string, string>();
+for (const [zhName, entry] of Object.entries(GEO_MAPPING.cities)) {
+  if (!entry.en) continue;
+  const ascii = toAsciiLabel(entry.en).trim();
+  if (!ascii) continue;
+  if (!ZH_CITY_ENGLISH_NAMES.has(zhName)) {
+    ZH_CITY_ENGLISH_NAMES.set(zhName, ascii);
+  }
+  const upperCode = entry.code.toUpperCase();
+  if (!CITY_CODE_ENGLISH_NAMES.has(upperCode)) {
+    CITY_CODE_ENGLISH_NAMES.set(upperCode, ascii);
+  }
+}
+for (const [code, zhName] of Object.entries(CITY_CODE_NAMES)) {
+  const upperCode = code.toUpperCase();
+  if (CITY_CODE_ENGLISH_NAMES.has(upperCode)) continue;
+  const en = ZH_CITY_ENGLISH_NAMES.get(zhName);
+  if (en) {
+    CITY_CODE_ENGLISH_NAMES.set(upperCode, en);
+  }
+}
+
+export function codeToEnglishName(code: string): string | undefined {
+  return CITY_CODE_ENGLISH_NAMES.get(code.trim().toUpperCase());
+}
+
 function wordBoundaryMatch(
   text: string,
   keyword: string

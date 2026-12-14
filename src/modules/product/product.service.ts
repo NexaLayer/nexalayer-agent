@@ -13,6 +13,7 @@ import {
 } from './agent-pricing';
 import { canonicalStaticCity } from '../session/session-policy';
 import { toPublicProductNo } from './public-product-no';
+import { codeToEnglishName } from '../nl-agent/geo-mapping';
 
 const productCache = new NodeCache({
   stdTTL: env.PRODUCT_CACHE_TTL_SECONDS,
@@ -130,6 +131,19 @@ async function getExchangeRate(userToken: string): Promise<number> {
   return exchangeRate;
 }
 
+function formatDisplayCity(rawCity?: string): string | undefined {
+  const trimmed = rawCity?.trim();
+  if (!trimmed || /^[-–—]+$/.test(trimmed)) return undefined;
+  const upper = trimmed.toUpperCase();
+  // Nationwide region codes (e.g. DNK000000, ROU000000) should not appear as raw city codes in names.
+  if (/^[A-Z]{3}0{6}$/.test(upper)) return undefined;
+  // Raw upstream 9-char geo codes (e.g. DEU000FFO, JPN000013, BRA0000RJ): translate if known, otherwise omit.
+  if (/^[A-Z]{3}0[A-Z0-9]{5}$/.test(upper)) {
+    return codeToEnglishName(upper);
+  }
+  return trimmed;
+}
+
 function englishStaticName(product: {
   productId: string;
   country?: string;
@@ -139,7 +153,7 @@ function englishStaticName(product: {
   const ztLocation = product.productId.match(/^ZT_([A-Z]{2})_(.+)_\d+$/);
   const city = ztLocation
     ? ztLocation[2].replace(/_/g, ' ').trim().toUpperCase()
-    : product.city;
+    : formatDisplayCity(product.city);
   const country = ztLocation ? ztLocation[1] : product.country;
   const location = [city, country]
     .filter((part): part is string => Boolean(part && /^[\x20-\x7E]+$/.test(part)))

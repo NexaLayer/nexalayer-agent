@@ -170,4 +170,33 @@ describe('openAgent product catalog', () => {
       city: 'SHIBUYA',
     });
   });
+
+  it('humanizes raw upstream geo codes and omits nationwide/placeholder codes in product names while preserving city_code', async () => {
+    getStaticProducts.mockResolvedValueOnce([
+      { id: 0, productId: 'ids_dk-sv_gqc3zgsbg', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'DK', city: 'DNK000000' },
+      { id: 0, productId: 'ids_ro_gqc3zg3fw', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'RO', city: 'ROU000000' },
+      { id: 0, productId: '203265624547472c8ba5dadfb2fbbd05', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'DE', city: 'DEU000FFO' },
+      { id: 0, productId: '67ebedea890e4b42bf129ab35a78789c', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'JP', city: 'JPN000013' },
+      { id: 0, productId: 'e57047b5c8c64fcebba3e5d299a68be1', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'BR', city: 'BRA0000RJ' },
+      { id: 0, productId: 'c08e3591504e4680896e184b743a4a2a', proxyType: 103, productType: 1, price: 5, stock: 2, status: 1, country: 'AU', city: '-' },
+    ]);
+    getAgentProductPrices.mockResolvedValueOnce([
+      { id: 201, type: 'ids_dk-sv_gqc3zgsbg', price: 5, costPrice: 0, globalPrice: 70 },
+      { id: 202, type: 'ids_ro_gqc3zg3fw', price: 5, costPrice: 0, globalPrice: 70 },
+      { id: 203, type: '203265624547472c8ba5dadfb2fbbd05', price: 5, costPrice: 0, globalPrice: 70 },
+      { id: 204, type: '67ebedea890e4b42bf129ab35a78789c', price: 5, costPrice: 0, globalPrice: 70 },
+      { id: 205, type: 'e57047b5c8c64fcebba3e5d299a68be1', price: 5, costPrice: 0, globalPrice: 70 },
+      { id: 206, type: 'c08e3591504e4680896e184b743a4a2a', price: 5, costPrice: 0, globalPrice: 70 },
+    ]);
+    const service = await import('../../src/modules/product/product.service');
+    const result = await service.listPublicProducts({ type: 'static', in_stock: true, limit: 20 });
+    expect(result.items).toEqual([
+      expect.objectContaining({ product_no: 'ids_dk-sv_gqc3zgsbg', name: 'DK Exclusive Static Proxy', city: 'DNK000000', city_code: 'DNK000000' }),
+      expect.objectContaining({ product_no: 'ids_ro_gqc3zg3fw', name: 'RO Exclusive Static Proxy', city: 'ROU000000', city_code: 'ROU000000' }),
+      expect.objectContaining({ product_no: '203265624547472c8ba5dadfb2fbbd05', name: 'Frankfurt, DE Exclusive Static Proxy', city: 'DEU000FFO', city_code: 'DEU000FFO' }),
+      expect.objectContaining({ product_no: '67ebedea890e4b42bf129ab35a78789c', name: 'Tokyo, JP Exclusive Static Proxy', city: 'JPN000013', city_code: 'JPN000013' }),
+      expect.objectContaining({ product_no: 'e57047b5c8c64fcebba3e5d299a68be1', name: 'BR Exclusive Static Proxy', city: 'BRA0000RJ', city_code: 'BRA0000RJ' }),
+      expect.objectContaining({ product_no: 'c08e3591504e4680896e184b743a4a2a', name: 'AU Exclusive Static Proxy', city: '-', city_code: '-' }),
+    ]);
+  });
 });
