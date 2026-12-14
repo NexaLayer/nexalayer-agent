@@ -1,3 +1,5 @@
+import { usageTaskIdSchema } from '../telemetry/telemetry.schema';
+import { z } from 'zod/v3';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import {
   createSessionSchema,
@@ -92,6 +94,11 @@ export async function handleList(
   );
 }
 
+const usageQuerySchema = z.object({
+  task_id: usageTaskIdSchema.optional(),
+  scope: z.enum(['session']).optional(),
+});
+
 export async function handleUsage(
   request: FastifyRequest<{
     Params: { session_id: string };
@@ -99,9 +106,11 @@ export async function handleUsage(
   reply: FastifyReply
 ): Promise<void> {
   const ctx = getCtx(request);
+  const query = usageQuerySchema.parse(request.query);
   const result = await sessionService.getSessionUsage(
     ctx.agentId,
-    request.params.session_id
+    request.params.session_id,
+    { taskId: query.task_id, sessionOnly: query.scope === 'session' }
   );
   sendSuccess(reply, result, 200, request.startTime);
 }

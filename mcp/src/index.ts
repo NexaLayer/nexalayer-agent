@@ -167,9 +167,16 @@ server.tool('nexalayer_session_health', 'Read session health, observed exit cont
   session_id: z.string(),
 }, readOnly, async ({ session_id }) => result(await api('GET', `/sessions/${encodeURIComponent(session_id)}/health`)));
 
-server.tool('nexalayer_session_usage', 'Read traffic and request usage for a session.', {
+server.tool('nexalayer_session_usage', 'Read cumulative reported traffic, costs, and spike warnings for a session or one of its tasks.', {
   session_id: z.string(),
-}, readOnly, async ({ session_id }) => result(await api('GET', `/sessions/${encodeURIComponent(session_id)}/usage`)));
+  task_id: z.string().trim().min(1).max(100).optional(),
+  session_only: z.boolean().optional(),
+}, readOnly, async ({ session_id, task_id, session_only }) => {
+  const query = new URLSearchParams();
+  if (session_only) query.set('scope', 'session');
+  if (task_id !== undefined) query.set('task_id', task_id);
+  return result(await api('GET', `/sessions/${encodeURIComponent(session_id)}/usage${query.size ? `?${query}` : ''}`));
+});
 
 server.tool('nexalayer_get_budget', 'Read spend limits, current spend, pause state, and next daily reset.', {}, readOnly,
   async () => result(await api('GET', '/account/budget')));

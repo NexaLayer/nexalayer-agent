@@ -1,4 +1,5 @@
 import { env } from '../../config/env';
+import { readUsageAttribution } from './usage-attribution';
 import { exitObservationEnabled, formatExitObservation, type ExitState } from './exit-observation';
 import { prisma } from '../../app';
 import { mapBackendError } from '../../gateway/error-mapper';
@@ -675,6 +676,7 @@ async function provisionSessionAsync(
         backendOrderNo,
         expiresAt,
         estimatedChargeUsd: actualChargeUsd,
+        confirmedProvisioningUsd: actualChargeUsd,
       },
     });
     await recordProvisioningOutcome(active.agentId, active.sessionId, 'active');
@@ -923,7 +925,8 @@ export async function listSessions(
 
 export async function getSessionUsage(
   agentId: number,
-  sessionId: string
+  sessionId: string,
+  options: { taskId?: string; sessionOnly?: boolean } = {}
 ) {
   const session = await prisma.agentSession.findFirst({
     where: { sessionId, agentId },
@@ -935,6 +938,7 @@ export async function getSessionUsage(
     );
   }
 
+  const attribution = await readUsageAttribution(session, options.taskId);
   let traffic = {
     total_gb: 0,
     used_gb: Number(session.bytesUsed) / 1024 ** 3,
@@ -947,6 +951,7 @@ export async function getSessionUsage(
   };
 
   if (
+    !options.sessionOnly && !options.taskId &&
     session.sessionType === SESSION_TYPE.DYNAMIC &&
     session.backendProductNo
   ) {
@@ -988,6 +993,7 @@ export async function getSessionUsage(
       total: session.requestsCount,
     },
     reported_bytes: Number(session.bytesUsed),
+    attribution,
     period: {
       start: session.createdAt.toISOString(),
       end: session.expiresAt?.toISOString() ?? null,

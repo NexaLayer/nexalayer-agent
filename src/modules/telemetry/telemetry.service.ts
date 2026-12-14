@@ -44,13 +44,14 @@ export async function reportEvent(
     input
   );
 
+  const bytes = BigInt(reportedBytes(input));
   await prisma.$transaction(async (tx) => {
     // Serialize health updates for this session and commit the event with its counters.
     await tx.agentSession.update({
       where: { id: session.id },
       data: {
         requestsCount: { increment: 1 },
-        bytesUsed: { increment: BigInt(reportedBytes(input)) },
+        bytesUsed: { increment: bytes },
       },
     });
     await tx.agentTelemetry.create({
@@ -58,6 +59,9 @@ export async function reportEvent(
         agentId,
         sessionId,
         eventType,
+        taskId: input.task_id,
+        reportedBytes: bytes,
+        reportedCostUsd: input.reported_cost_usd,
         statusCode: input.status_code,
         targetHost: input.target_host,
         latencyMs: input.latency_ms,

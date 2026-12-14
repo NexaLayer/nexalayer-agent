@@ -37,8 +37,15 @@ describe('telemetry usage counters', () => {
     await service.reportEvent(7, 'ses_1', {
       event_type: 'success',
       bytes_used: 1536,
+      task_id: 'job-14',
+      reported_cost_usd: '0.000123',
     });
 
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        taskId: 'job-14', reportedBytes: 1536n, reportedCostUsd: '0.000123',
+      }),
+    }));
     expect(update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 9 },
       data: expect.objectContaining({

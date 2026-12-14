@@ -248,3 +248,37 @@ sessions. Enable observation, verify a baseline, then change the proxy's
 exit and check health and strict credential reads after the next probe.
 Report success and validation failure for one test host and a CAPTCHA
 for another, then compare the two health rows.
+
+### Session and task usage
+
+Read `GET /v1/sessions/{session_id}/usage?scope=session` while a session
+is active, or call `nexalayer_session_usage` with `session_only: true`.
+This reads local telemetry without calling the upstream usage service.
+The existing `traffic` field can still show account-and-product totals
+when querying a dynamic session with no scope. Read `attribution` for
+session-specific figures.
+
+Report individual requests through `POST /v1/sessions/{session_id}/report-event`
+or the existing batch endpoint. Include `bytes_used`, an optional opaque
+`task_id`, and optionally `reported_cost_usd` as a USD decimal string
+with up to six decimal places when your caller has a measured cost.
+Read one task within the session with the `task_id` query parameter or
+the matching MCP argument. Report each request attempt once.
+
+Attribution distinguishes client-reported usage and cost from confirmed
+initial provisioning charges. The provisioning value is available for
+new purchases after the debit is confirmed. It excludes renewals and
+refunds. Neither upstream account usage nor session provisioning costs
+are apportioned to tasks. Null cost means unavailable. Proxy traffic
+that never reaches telemetry, including browser background traffic,
+may still count against upstream volume.
+
+The usage response reports a spike when the last five minutes contain
+at least 64 MiB and at least five times the average five-minute volume
+from the preceding 55 minutes. This warning uses reported bytes and
+does not send notifications.
+
+Validate locally with `npm run build`, `npm run test:unit` and
+`npm --prefix mcp run check`. In a test database, report traffic under
+different task IDs in two sessions and compare the task and session
+totals. Report a burst over the threshold and confirm the warning.

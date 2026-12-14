@@ -247,6 +247,7 @@ model AgentSession {
   lastErrorType       String?   @map("last_error_type") @db.VarChar(50)
   totalEvents         Int       @default(0) @map("total_events")
   bytesUsed           BigInt    @default(0) @map("bytes_used")
+  confirmedProvisioningUsd Decimal? @map("confirmed_provisioning_usd") @db.Decimal(12, 2)
   estimatedChargeUsd  Decimal   @default(0) @map("estimated_charge_usd") @db.Decimal(12, 2)
   requestsCount       Int       @default(0) @map("requests_count")
   expiresAt           DateTime? @map("expires_at") @db.Timestamptz
@@ -343,6 +344,9 @@ model AgentTelemetry {
   sessionId        String   @map("session_id") @db.VarChar(50)
   eventType        String   @map("event_type") @db.VarChar(30)
   statusCode       Int?     @map("status_code")
+  taskId           String?  @map("task_id") @db.VarChar(100)
+  reportedBytes    BigInt?  @map("reported_bytes")
+  reportedCostUsd  Decimal? @map("reported_cost_usd") @db.Decimal(16, 6)
   targetHost       String?  @map("target_host") @db.VarChar(200)
   latencyMs        Int?     @map("latency_ms")
   errorMessage     String?  @map("error_message") @db.VarChar(500)
@@ -353,6 +357,7 @@ model AgentTelemetry {
 
   agent AgentApp @relation(fields: [agentId], references: [id])
 
+  @@index([sessionId, taskId])
   @@index([sessionId, createdAt(sort: Desc)])
   @@index([agentId, createdAt(sort: Desc)])
   @@index([eventType])

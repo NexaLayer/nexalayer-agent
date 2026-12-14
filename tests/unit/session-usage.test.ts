@@ -9,6 +9,10 @@ vi.mock('../../src/app', () => ({
   prisma: {
     agentSession: { findFirst: sessionFindFirst },
     agentApp: { findUnique: agentFindUnique },
+    agentTelemetry: { aggregate: vi.fn(async () => ({
+      _sum: { reportedBytes: null, reportedCostUsd: null },
+      _count: { _all: 0 },
+    })) },
   },
 }));
 vi.mock('../../src/utils/crypto', () => ({
@@ -30,6 +34,7 @@ describe('session usage', () => {
     vi.clearAllMocks();
     sessionFindFirst.mockResolvedValue({
       sessionId: 'ses_1',
+      agentId: 7,
       sessionType: 'dynamic',
       backendProductNo: 'dynamic_2',
       bytesUsed: 512n,
