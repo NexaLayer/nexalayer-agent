@@ -46,6 +46,11 @@ export type RequestApiKeyRequest = z.infer<
   typeof requestApiKeySchema
 >;
 
+export const trialPreviewSchema = z.object({
+  domain: z.string().trim().max(253).toLowerCase()
+    .refine(domain => requestApiKeySchema.shape.email.safeParse(`check@${domain}`).success, 'Invalid email domain'),
+}).strict();
+
 export const requestEmailLoginCodeSchema = z.object({
   email: z.string().email(),
 });

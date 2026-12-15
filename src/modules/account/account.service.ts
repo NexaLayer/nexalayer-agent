@@ -33,6 +33,8 @@ import { sendOpsAlert, OPS_ALERT_EVENTS } from '../ops/ops-alert.service';
 import { maskApiKey } from '../../utils/api-key';
 
 const OPEN_AGENT_ID = 1474;
+const NO_TRIAL_MESSAGE =
+  'Your account has been created. No trial credit was granted. You can top up your balance in the dashboard.';
 const API_KEY_EMAIL_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 const LOGIN_CODE_TTL_MINUTES = 10;
 const LOGIN_CODE_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -79,6 +81,13 @@ function disposableEmailDomains(): Set<string> {
     .map((domain) => domain.trim().toLowerCase())
     .filter(Boolean);
   return new Set([...DEFAULT_DISPOSABLE_EMAIL_DOMAINS, ...configured]);
+}
+
+// Only deterministic rules belong in the public preview. The transaction
+// remains authoritative for device, IP, budget and recent grant limits.
+export function trialDomainBlock(domain: string) {
+  if (!env.TRIAL_ENABLED || !env.TRIAL_BALANCE) return 'disabled';
+  if (blockedDomain(domain, disposableEmailDomains())) return 'disposable';
 }
 
 async function claimEligibility(
@@ -247,6 +256,8 @@ export async function registerAgent(
     api_key: apiKey,
     api_secret: apiSecret,
     status: agent.status,
+    ...(input.contact_email && trialDomainBlock(input.contact_email.split('@').pop()!)
+      ? { message: NO_TRIAL_MESSAGE } : {}),
     backend_ready: backendReady,
     backend_sync_error: backendSyncError,
     referral: referralInfo.agent_name
@@ -265,6 +276,7 @@ async function sendApiKeyForAgent(input: {
   apiKey: string;
   status: string;
   backendReady: boolean;
+  trialBalanceUsd?: number;
 }) {
   if (input.status !== 'active') {
     throw new AppError(
@@ -277,6 +289,7 @@ async function sendApiKeyForAgent(input: {
     to: input.email,
     apiKey: input.apiKey,
     backendReady: input.backendReady,
+    trialBalanceUsd: input.trialBalanceUsd,
   });
 
   await prisma.agentEmailIdentity.updateMany({
@@ -409,10 +422,8 @@ export async function requestApiKeyByEmail(
   const apiSecretHash = await hashSecret(apiSecret);
   const domain = normalizedEmail.split('@').pop()!;
   let trialBalanceUsd = env.TRIAL_BALANCE;
-  let blocked: string | undefined;
-  if (!env.TRIAL_ENABLED || !trialBalanceUsd) blocked = 'disabled';
-  else if (blockedDomain(domain, disposableEmailDomains())) blocked = 'disposable';
-  else if (!context.installationId?.trim()) blocked = 'missing_installation';
+  let blocked: string | undefined = trialDomainBlock(domain);
+  if (!blocked && !context.installationId?.trim()) blocked = 'missing_installation';
   if (blocked) trialBalanceUsd = 0;
   const trialExpiresAt = new Date(
     Date.now() + env.TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000
@@ -529,6 +540,7 @@ export async function requestApiKeyByEmail(
     apiKey,
     status: agent.status,
     backendReady,
+    trialBalanceUsd,
   });
 
   return {
@@ -540,8 +552,9 @@ export async function requestApiKeyByEmail(
       amount_usd: trialBalanceUsd,
       expires_at: trialExpiresAt.toISOString(),
     },
-    message:
-      'If the email address is valid, the API key has been sent.',
+    message: trialBalanceUsd === 0
+      ? NO_TRIAL_MESSAGE
+      : 'If the email address is valid, the API key has been sent.',
   };
 }
 

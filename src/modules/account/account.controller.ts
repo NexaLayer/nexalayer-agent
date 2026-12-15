@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import {
   registerSchema,
   requestApiKeySchema,
+  trialPreviewSchema,
   requestEmailLoginCodeSchema,
   verifyEmailLoginCodeSchema,
   emailPasswordLoginSchema,
@@ -12,6 +13,7 @@ import {
   registerAgent,
   getAgentInfo,
   requestApiKeyByEmail,
+  trialDomainBlock,
   requestEmailLoginCode,
   verifyEmailLoginCode,
   regenerateApiKey,
@@ -66,6 +68,12 @@ export async function handleRegenerateApiKey(request: FastifyRequest, reply: Fas
   if (!ctx) throw new AppError(ERROR_CODES.AUTH_INVALID_KEY, 'Not authenticated');
   const result = await regenerateApiKey(ctx.agentId);
   sendSuccess(reply, result, 200, request.startTime);
+}
+
+export async function handleTrialPreview(request: FastifyRequest, reply: FastifyReply) {
+  reply.header('Cache-Control', 'no-store');
+  const { domain } = trialPreviewSchema.parse(request.body);
+  sendSuccess(reply, { trial_unavailable: Boolean(trialDomainBlock(domain)) }, 200, request.startTime);
 }
 
 export async function handleRequestApiKey(

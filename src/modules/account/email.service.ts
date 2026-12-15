@@ -6,7 +6,23 @@ type ApiKeyEmailInput = {
   to: string;
   apiKey: string;
   backendReady: boolean;
+  trialBalanceUsd?: number;
 };
+
+function trialNotice({ trialBalanceUsd }: ApiKeyEmailInput): string[] {
+  if (trialBalanceUsd === 0) return [
+    'No trial credit was granted for this signup. You can top up your balance in the dashboard before creating a paid session.',
+    '注册成功，本次未获得试用额度。你可以登录控制台充值后再创建付费会话。',
+  ];
+  if (trialBalanceUsd === undefined) return [
+    'Check your current balance in the dashboard before ordering.',
+    '请在下单前登录控制台查看当前余额。',
+  ];
+  return [
+    'Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.',
+    '符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。',
+  ];
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -28,8 +44,7 @@ function buildText(input: ApiKeyEmailInput): string {
     '',
     `API Key: ${input.apiKey}`,
     '',
-    'Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.',
-    '符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。',
+    ...trialNotice(input),
     readyLine,
     '',
     'Use this key in the X-API-Key header. Keep it private.',
@@ -52,8 +67,7 @@ function buildHtml(input: ApiKeyEmailInput): string {
       <p>${readyLine}</p>
       <p style="margin:16px 0 8px">API Key</p>
       <pre style="padding:14px;border-radius:8px;background:#0f172a;color:#e2e8f0;white-space:pre-wrap">${escapeHtml(input.apiKey)}</pre>
-      <p>Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.</p>
-      <p>符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。</p>
+      ${trialNotice(input).map(line => `<p>${escapeHtml(line)}</p>`).join('')}
       <p>Use this key in the <code>X-API-Key</code> header. Keep it private.</p>
       <p>请在 <code>X-API-Key</code> 请求头中使用该密钥，并妥善保管。</p>
       <p>
