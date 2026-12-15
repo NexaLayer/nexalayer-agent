@@ -76,8 +76,6 @@ export async function startCheckout(
     return {
       order_id: ref,
       amount_usd: usd,
-      amount_cny: Number(cny),
-      exchange_rate: rate,
       checkout_url: url.href,
       currency: 'USD',
       status: 'pending',
@@ -230,4 +228,27 @@ export async function pancakeRoutes(app: FastifyInstance) {
     await pool?.$disconnect();
     pool = undefined;
   });
+}
+
+// Scope lookups by both identities and environment, including for historic charges.
+export async function checkoutAmounts(
+  agent: number,
+  uid: number,
+  refs: string[],
+) {
+  try {
+    const { db, mode } = settings();
+    const rows = await db.$queryRaw<{ ref: string; amount_usd: string }[]>`
+      SELECT refs.ref, x.amount_usd
+      FROM unnest(${refs}::text[]) AS refs(ref)
+      CROSS JOIN LATERAL nl_pay.lookup(refs.ref,${mode},${agent}::int,${uid}::int) x
+      WHERE x.status IN ('paid','refund_review')`;
+    if (rows.length !== refs.length) throw new Error();
+    return new Map(rows.map((row) => [row.ref, Number(row.amount_usd)]));
+  } catch {
+    throw new AppError(
+      ERROR_CODES.BACKEND_ERROR,
+      'Unable to verify original top-up amounts.',
+    );
+  }
 }

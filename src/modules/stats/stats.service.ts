@@ -1,3 +1,4 @@
+import { settlementRate, presentBackend, dollars } from '../billing/usd';
 import { prisma } from '../../app';
 import { decrypt } from '../../utils/crypto';
 import { AppError } from '../../utils/response';
@@ -23,7 +24,7 @@ export async function getOverview(agentId: number) {
     prisma.agentApp.findUnique({
       where: { id: agentId },
       select: {
-        balanceCache: true,
+
         maxActiveSessions: true,
       },
     }),
@@ -32,6 +33,7 @@ export async function getOverview(agentId: number) {
     }),
   ]);
 
+  let balance: number | null = null;
   let backendStats: Record<string, unknown> = {};
   try {
     const agentFull = await prisma.agentApp.findUnique({
@@ -48,8 +50,12 @@ export async function getOverview(agentId: number) {
         agentFull.backendUsername,
         password
       );
-      backendStats =
-        await backend.getDashboardInfo(token);
+      const [info, fx, cash] = await Promise.all([
+        backend.getDashboardInfo(token).catch(()=>({})), backend.getUsdtRate(token),backend.getBalance(token),
+      ]);
+      const rate = settlementRate(fx);
+      balance = dollars(cash,rate);
+      backendStats = presentBackend(info,rate) as Record<string,unknown>;
     }
   } catch {
     // Non-critical: backend stats may be unavailable
@@ -59,9 +65,8 @@ export async function getOverview(agentId: number) {
     total_sessions: totalSessions,
     active_sessions: activeSessions,
     max_sessions: agent?.maxActiveSessions ?? 100,
-    balance: agent
-      ? Number(agent.balanceCache)
-      : 0,
+    balance,
+    currency: 'USD',
     total_telemetry_events: totalTelemetry,
     backend_stats: backendStats,
     updated_at: new Date().toISOString(),

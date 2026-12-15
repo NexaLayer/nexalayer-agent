@@ -274,8 +274,6 @@ export async function createSession(
       estimated_charge_usd: estimatedAmountUsd,
       currency: 'USD',
       source: 'backend',
-      exchange_rate: exchangeRate,
-      exchange_rate_pair: 'USD/CNY',
       billing_unit:
         input.session_type === SESSION_TYPE.DYNAMIC
           ? 'GB'

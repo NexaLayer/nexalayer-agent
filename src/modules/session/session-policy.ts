@@ -9,8 +9,7 @@ export function assertPriceMatches(displayed: number, upstream: number): void {
   if (!Number.isFinite(displayed) || !Number.isFinite(upstream) || Math.abs(displayed - upstream) > 0.0001) {
     throw new AppError(
       ERROR_CODES.PRICE_MISMATCH,
-      'The supplier price changed. No order was placed.',
-      { displayed_price_cny: displayed, upstream_price_cny: upstream }
+      'The product price changed. Refresh USD pricing before ordering.'
     );
   }
 }

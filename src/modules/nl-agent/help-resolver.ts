@@ -241,8 +241,8 @@ const COMMANDS: CmdDef[] = [
     id: 'assign_balance',
     zh: '分配额度',
     en: 'Assign balance',
-    example_zh: '给用户 user01 分配 100 元',
-    example_en: 'Assign 100 CNY to user01',
+    example_zh: '给用户 user01 分配 100 美元',
+    example_en: 'Assign 100 USD to user01',
     roles: ['admin', 'agent'],
     category: 'account',
   },
@@ -270,8 +270,8 @@ const COMMANDS: CmdDef[] = [
     id: 'set_product_price',
     zh: '设置产品价格',
     en: 'Set product price',
-    example_zh: '设置产品 PRD001 价格为 50 元',
-    example_en: 'Set PRD001 to 50 CNY',
+    example_zh: '设置产品 PRD001 价格为 50 美元',
+    example_en: 'Set PRD001 to 50 USD',
     roles: ['admin', 'agent'],
     category: 'account',
   },
@@ -1816,8 +1816,8 @@ const PARAM_HINTS: Record<string, ParamHint> = {
   assign_balance: {
     zh: '分配额度需要指定用户名和金额',
     en: 'Assign balance requires username and amount',
-    examples_zh: ['给用户 user01 分配 100 元'],
-    examples_en: ['Assign 100 CNY to user01'],
+    examples_zh: ['给用户 user01 分配 100 美元'],
+    examples_en: ['Assign 100 USD to user01'],
   },
   purchase_static: {
     zh: '开通静态代理需要指定IP或地区',
@@ -1872,8 +1872,8 @@ const PARAM_HINTS: Record<string, ParamHint> = {
   set_product_price: {
     zh: '设置价格需要指定产品和金额',
     en: 'Set price requires product ID and amount',
-    examples_zh: ['设置产品 PRD001 价格为 50 元'],
-    examples_en: ['Set PRD001 to 50 CNY'],
+    examples_zh: ['设置产品 PRD001 价格为 50 美元'],
+    examples_en: ['Set PRD001 to 50 USD'],
   },
   extract_dynamic: {
     zh: '提取动态代理，可指定数量和地区',

@@ -1719,12 +1719,6 @@
                   "USD"
                 ]
               },
-              "amount_cny": {
-                "type": "number"
-              },
-              "exchange_rate": {
-                "type": "number"
-              },
               "status": {
                 "type": "string"
               }

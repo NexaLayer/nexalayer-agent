@@ -1478,7 +1478,7 @@ Retry-After: 30           # 仅 429 时返回
   "success": true,
   "data": {
     "balance": 1000.00,
-    "currency": "CNY",
+    "currency": "USD",
     "frozen": 0.00,
     "available": 1000.00,
     "last_recharge_at": "2026-02-14T08:00:00Z"
@@ -1536,7 +1536,7 @@ Retry-After: 30           # 仅 429 时返回
         "pricing": {
           "unit": "GB",
           "price_per_unit": 10.00,
-          "currency": "CNY",
+          "currency": "USD",
           "min_purchase": 1
         },
         "features": [
@@ -1556,7 +1556,7 @@ Retry-After: 30           # 仅 429 时返回
         "pricing": {
           "unit": "IP/月",
           "price_per_unit": 50.00,
-          "currency": "CNY",
+          "currency": "USD",
           "min_purchase": 1,
           "duration_options": [
             { "days": 30, "label": "1个月" },
@@ -1861,7 +1861,7 @@ AI 推荐接口 — 根据需求推荐最佳代理配置。
     "cost": {
       "total": 35.00,
       "today": 5.00,
-      "currency": "CNY"
+      "currency": "USD"
     },
     "period": {
       "start": "2026-02-15T10:00:00Z",

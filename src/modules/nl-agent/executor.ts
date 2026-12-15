@@ -322,8 +322,8 @@ export async function executeAssignBalance(
     return {
       message: t(
         lang,
-        '请提供目标用户名和金额。例如：给用户 user01 分配 100 元',
-        'Please provide username and amount. Example: Assign 100 CNY to user01'
+        '请提供目标用户名和金额。例如：给用户 user01 分配 100 美元',
+        'Please provide username and amount. Example: Assign 100 USD to user01'
       ),
     };
   }
@@ -3394,9 +3394,9 @@ export async function executeSetProductPrice(
       message: t(
         lang,
         '请提供产品ID和价格。\n' +
-          '例如：设置产品 PRD001 价格为 50 元',
+          '例如：设置产品 PRD001 价格为 50 美元',
         'Please provide product ID and price.\n' +
-          'Example: set PRD001 to 50 CNY'
+          'Example: set PRD001 to 50 USD'
       ),
     };
   }

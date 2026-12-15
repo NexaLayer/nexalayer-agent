@@ -350,7 +350,7 @@ curl -X GET \
   "success": true,
   "data": {
     "balance": 1000.00,
-    "currency": "CNY",
+    "currency": "USD",
     "frozen": 0.00,
     "available": 1000.00,
     "last_recharge_at": "2026-02-14T08:00:00Z"
@@ -362,7 +362,7 @@ curl -X GET \
 
 调用 `POST /v1/billing/recharge`，请求体为 `{"amount_usd":10,"currency":"USD"}`。最低 10 美元，可精确到美分。每次新的充值意图使用独立的 Idempotency-Key。
 
-将返回的 `data.checkout_url` 交给账户持有人，在 Waffo Pancake 收银台付款。Agent 只能在用户设定的预算内消费。税费和账单描述以收银台为准。按订单汇率折成人民币入账，美元余额按实时汇率展示。
+将返回的 `data.checkout_url` 交给账户持有人，在 Waffo Pancake 收银台付款。Agent 只能在用户设定的预算内消费。税费和账单描述以收银台为准。原始充值金额按美元保留，账户余额按最新有效汇率折算为美元。
 
 通过 `GET /v1/billing/recharge/{order_id}/status` 查询本人订单。只有 paid 表示已入账。pending 表示待确认，expired 表示已过期，refund_review 表示退款待核对。关闭收银台不会触发取消回跳。收到返回链接后也必须查单，禁止仅凭跳转认定付款成功。
 
@@ -1067,7 +1067,7 @@ curl -X PUT \
 | `session.expired` | Session 到期或流量耗尽 |
 | `session.error` | Session 出现异常 |
 | `session.rotated` | 代理 IP 已轮换 |
-| `balance.low` | 余额低于阈值（默认 100 CNY） |
+| `balance.low` | 余额低于阈值（以账户的美元阈值为准） |
 | `recharge.completed` | 充值到账 |
 | `traffic.threshold` | 流量使用超过 80% |
 

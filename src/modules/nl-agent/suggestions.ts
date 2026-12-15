@@ -6,7 +6,7 @@ export interface SuggestionCategory {
 
 const ACCOUNT_ITEMS_FOR_AGENT = [
   'Create a new agent account with random credentials',
-  'Batch create 5 users with 100 CNY initial balance',
+  'Show my available balance in USD',
   'Get my referral code',
 ];
 

@@ -707,8 +707,6 @@ components:
             checkout_url: { type: string, format: uri }
             expires_at: { type: string, format: date-time }
             currency: { type: string, enum: [USD] }
-            amount_cny: { type: number }
-            exchange_rate: { type: number }
             status: { type: string }
     RequestApiKeyResponse:
       type: object

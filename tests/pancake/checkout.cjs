@@ -131,6 +131,11 @@ global.fetch = async (url, init) => {
   };
   assert.equal(await send(refund), 200);
   assert.equal(await send(refund), 200);
+  assert.equal(
+    (await api.checkoutAmounts(8, 3, [order.order_id])).get(order.order_id),
+    10,
+  );
+  await assert.rejects(api.checkoutAmounts(7, 3, [order.order_id]));
   assert.equal(await status(), 'refund_review');
   console.log('fixture', order.order_id, 'ok');
 })()

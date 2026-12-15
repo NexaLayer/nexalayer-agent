@@ -1,3 +1,5 @@
+import { getUsdtRate } from '../../gateway/backend-client';
+import { presentBackend, settlementRate, settlementCommand } from '../billing/usd';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import {
   executeSchema,
@@ -69,15 +71,16 @@ export async function handleExecute(
     );
   }
 
+  const rate = settlementRate(await getUsdtRate(user.backendToken));
   const result = await nlService.execute(
-    parsed.data.message,
+    settlementCommand(parsed.data.message,rate),
     user,
     parsed.data.conversation_id
   );
 
   reply.status(200).send({
     success: true,
-    data: result,
+    data: presentBackend(result,rate),
   });
 }
 
@@ -101,6 +104,7 @@ export async function handleConfirm(
     );
   }
 
+  const rate = settlementRate(await getUsdtRate(user.backendToken));
   const result = await nlService.confirm(
     parsed.data.conversation_id,
     parsed.data.confirmation_id,
@@ -110,7 +114,7 @@ export async function handleConfirm(
 
   reply.status(200).send({
     success: true,
-    data: result,
+    data: presentBackend(result,rate),
   });
 }
 
@@ -173,8 +177,10 @@ export async function handleHistory(
 
   const result = await queryNlChatLogs(params);
 
+  const rate = settlementRate(await getUsdtRate(user.backendToken));
   const serialized = result.list.map((item) => ({
     ...item,
+    assistantMessage: presentBackend(item.assistantMessage,rate,"assistantMessage"),
     id: item.id.toString(),
     createdAt: item.createdAt.toISOString(),
   }));

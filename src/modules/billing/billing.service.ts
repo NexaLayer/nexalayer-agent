@@ -1,4 +1,5 @@
-import { startCheckout, checkoutStatus } from './pancake';
+import { settlementRate as effectiveRate, presentBackend, dollars } from './usd';
+import { startCheckout, checkoutStatus, checkoutAmounts } from './pancake';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../app';
 import { decrypt } from '../../utils/crypto';
@@ -14,7 +15,7 @@ export type PricingSnapshot = {
   currency: 'USD';
   source: 'backend';
   exchange_rate: number;
-  exchange_rate_pair: 'USD/CNY';
+  exchange_rate_pair: 'USDT/CNY';
   message: string;
 };
 
@@ -59,20 +60,6 @@ function roundCny(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function effectiveRate(rate: {
-  rate: number;
-  effective_rate?: number;
-}): number {
-  const value = Number(rate.effective_rate ?? rate.rate);
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new AppError(
-      ERROR_CODES.BACKEND_ERROR,
-      'Backend exchange rate is unavailable'
-    );
-  }
-  return value;
-}
-
 export async function getPricing(
   agentId: number
 ): Promise<PricingSnapshot> {
@@ -84,9 +71,9 @@ export async function getPricing(
     currency: 'USD',
     source: 'backend',
     exchange_rate: exchangeRate,
-    exchange_rate_pair: 'USD/CNY',
+    exchange_rate_pair: 'USDT/CNY',
     message:
-      'Prices are account-specific USD conversions of backend CNY prices. Read GET /products for current prices.',
+      'All displayed prices are in USD. Read GET /products for current prices.',
   };
 }
 
@@ -97,7 +84,7 @@ export async function getBalance(agentId: number) {
     backend.getUsdtRate(userToken),
   ]);
   const exchangeRate = effectiveRate(rate);
-  const balanceUsd = roundUsd(balanceCny / exchangeRate);
+  const balanceUsd = dollars(balanceCny,exchangeRate);
 
   return {
     cash_balance: balanceUsd,
@@ -105,9 +92,8 @@ export async function getBalance(agentId: number) {
     currency: 'USD',
     balance: balanceUsd,
     source: 'backend',
-    source_balance_cny: balanceCny,
     exchange_rate: exchangeRate,
-    exchange_rate_pair: 'USD/CNY',
+    exchange_rate_pair: 'USDT/CNY',
     updated_at: new Date().toISOString(),
   };
 }
@@ -195,13 +181,12 @@ export async function createUsdtRecharge(
   return {
     order_id: order.order_id,
     amount_usd: amountUsd,
-    amount_cny: order.amount_cny ?? amountCny,
     amount_usdt: order.amount_usdt,
     amount: amountUsd,
     currency: CURRENCY,
     payment_currency: 'USDT',
     exchange_rate: order.usdt_rate ?? exchangeRate,
-    exchange_rate_pair: 'USD/CNY',
+    exchange_rate_pair: 'USDT/CNY',
     network: order.network,
     status: order.status ?? 'pending',
     pay_url: order.pay_url,
@@ -242,7 +227,6 @@ export async function checkRechargeStatus(
   const exchangeRate = Number(order.usdt_rate ?? 0);
   return {
     order_id: order.order_id,
-    amount_cny: amountCny,
     amount_usd:
       exchangeRate > 0
         ? roundUsd(amountCny / exchangeRate)
@@ -251,7 +235,7 @@ export async function checkRechargeStatus(
     currency: CURRENCY,
     payment_currency: 'USDT',
     exchange_rate: order.usdt_rate,
-    exchange_rate_pair: 'USD/CNY',
+    exchange_rate_pair: 'USDT/CNY',
     network: order.network,
     wallet_address: order.wallet_address,
     wallet_explorer_url: order.wallet_explorer_url,
@@ -275,6 +259,10 @@ export async function getTransactions(
   ]);
   const exchangeRate = effectiveRate(rate);
 
+  // Card principal was locked at checkout. The account balance is a live valuation.
+  const refs = [...new Set(result.items.filter(i=>i.type==='cash_recharge' &&
+    /^NL[a-f0-9]{30}$/.test(String(i.order_no))).map(i=>String(i.order_no)))];
+  const original = refs.length ? await checkoutAmounts(agentId,await billingUser(agentId),refs) : new Map<string,number>();
   return {
     items: result.items.map((item) => {
       const {
@@ -283,20 +271,19 @@ export async function getTransactions(
         supplier_balance: _supplierBalance,
         ...rest
       } = item;
-      const amountUsd = roundUsd(
-        toNumber(amount) / exchangeRate
-      );
+      const originalUsd = original.get(String(item.order_no));
+      const amountUsd = originalUsd ?? dollars(toNumber(amount),exchangeRate);
       return {
         ...rest,
+        remark: originalUsd === undefined ? presentBackend(rest.remark,exchangeRate,'remark') :
+          'NexaLayer Credits Top-up · Waffo Pancake · USD ' + originalUsd.toFixed(2),
         amount: amountUsd,
         amount_usd: amountUsd,
-        balance: roundUsd(
-          toNumber(balance) / exchangeRate
-        ),
+        balance: dollars(toNumber(balance),exchangeRate),
         currency: 'USD',
         source: 'backend',
         exchange_rate: exchangeRate,
-        exchange_rate_pair: 'USD/CNY',
+        exchange_rate_pair: 'USDT/CNY',
       };
     }),
     total: result.total,
