@@ -1,14 +1,18 @@
 import { z } from 'zod/v3';
 
+// The account service rejects these special-use names. Fail before reserving
+// an identity or a trial grant that can never be provisioned.
+const signupEmail = z.string().max(200).email().refine(
+  email => !/\.(?:arpa|invalid|local|localhost|onion|test)$/i.test(email),
+  'Use a valid public email domain.'
+);
+
 export const registerSchema = z.object({
   name: z
     .string()
     .min(2)
     .max(100),
-  contact_email: z
-    .string()
-    .email()
-    .optional(),
+  contact_email: signupEmail.optional(),
   webhook_url: z
     .string()
     .url()
@@ -28,7 +32,7 @@ export type RegisterRequest = z.infer<
 >;
 
 export const requestApiKeySchema = z.object({
-  email: z.string().email(),
+  email: signupEmail,
   acquisition_source: z
     .string()
     .trim()

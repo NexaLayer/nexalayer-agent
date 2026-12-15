@@ -47,6 +47,10 @@ export const createSessionSchema = z.object({
   }
 });
 
+export const usageParamsSchema = z.object({
+  session_id: z.string().refine((id) => id.trim().length > 0),
+});
+
 export const rotateSessionSchema = z.object({
   reason: z
     .string()

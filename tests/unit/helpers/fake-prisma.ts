@@ -77,6 +77,12 @@ export function createFakePrisma() {
     },
     agentSession: {
       findFirst: async ({ where }: Row) => db.agentSession.find((r) => matches(r, where)) ?? null,
+      aggregate: async ({ where }: Row) => ({
+        _sum: {
+          estimatedChargeUsd: db.agentSession.filter((r) => matches(r, where))
+            .reduce((sum, row) => sum + Number(row.estimatedChargeUsd), 0),
+        },
+      }),
     },
     supportTicket: {
       findUnique: async ({ where, include }: Row) => {

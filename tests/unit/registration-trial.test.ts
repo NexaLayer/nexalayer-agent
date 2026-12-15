@@ -4,10 +4,13 @@ import { env } from '../../src/config/env';
 import { createBackendUser } from '../../src/gateway/backend-client';
 import { registerErrorHandler } from '../../src/middleware/error-handler';
 import { accountRoutes } from '../../src/modules/account/account.routes';
+import { getAgentInfo } from '../../src/modules/account/account.service';
+import { getBalance } from '../../src/modules/billing/billing.service';
 
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(), $executeRaw: vi.fn(),
-  agentApp: { create: vi.fn().mockResolvedValue({ id: 1, createdAt: new Date(), status: 'active' }), update: vi.fn() },
+  agentApp: { create: vi.fn().mockResolvedValue({ id: 1, createdAt: new Date(), status: 'active' }), update: vi.fn(), findUnique: vi.fn() },
+  agentSession: { count: vi.fn().mockResolvedValue(0) },
   agentEmailIdentity: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   agentTrialClaim: {
     findUnique: vi.fn(), create: vi.fn(),
@@ -17,13 +20,14 @@ const db = vi.hoisted(() => ({
   agentUsageRecord: { create: vi.fn() },
 }));
 vi.mock('../../src/app', () => ({ prisma: db }));
+vi.mock('../../src/modules/billing/billing.service', () => ({ getBalance: vi.fn() }));
 vi.mock('../../src/gateway/backend-client', () => ({
   createBackendUser: vi.fn().mockResolvedValue({ id: 42 }),
 }));
 vi.mock('../../src/config/env', () => ({
   env: {
-    TRIAL_ENABLED: true, TRIAL_BALANCE: 1, TRIAL_DURATION_DAYS: 30,
-    TRIAL_DISPOSABLE_EMAIL_DOMAINS: ' other.test, Custom.Test ',
+    TRIAL_ENABLED: true, TRIAL_BALANCE: 1, TRIAL_DURATION_DAYS: 30, TRIAL_PAUSED_AGENT_IDS: new Set(['7']),
+    TRIAL_DISPOSABLE_EMAIL_DOMAINS: ' other.example.net, Custom.EXAMPLE.NET ',
     TRIAL_MAX_CLAIMS_PER_IP_PER_DAY: 3, TRIAL_MAX_CLAIMS_PER_DEVICE: 1,
     TRIAL_HOURLY_BUDGET_USD: 20, TRIAL_DAILY_BUDGET_USD: 50,
     TRIAL_ALERT_WINDOW_MINUTES: 60, TRIAL_ALERT_CLAIM_THRESHOLD: 5,
@@ -62,10 +66,31 @@ afterAll(async () => {
   await app.close();
 });
 
+describe('account trial status', () => {
+  const agent = { id: 1, apiKey: 'test-only', backendUserId: 11, backendUsername: 'test',
+    backendPasswordEnc: 'test', createdAt: new Date(0), _count: { sessions: 0 } };
+  it.each([
+    [1, 0, 1, 'expired', 0],
+    [1, 3600000, 0, 'exhausted', 0],
+    [1, 3600000, 0.25, 'available', 0.25],
+    [7, 3600000, 5, 'paused', 0],
+  ] as const)('shows the usable trial status for %s, expiry offset %s, balance %s', async (id, offset, amount, status, credit) => {
+    db.agentApp.findUnique.mockResolvedValueOnce({ ...agent, id,
+      wallet: { trialBalanceUsd: 1, trialExpiresAt: new Date(Date.now() + offset) } });
+    vi.mocked(getBalance).mockResolvedValueOnce({ available_balance: amount } as Awaited<ReturnType<typeof getBalance>>);
+    expect((await getAgentInfo(id)).trial).toMatchObject({ status, trial_balance: credit, is_trial: credit > 0 });
+  });
+  it('returns pending with no invented balance or backend login', async () => {
+    db.agentApp.findUnique.mockResolvedValueOnce({ ...agent, backendUserId: null });
+    expect(await getAgentInfo(1)).toMatchObject({ backend_ready: false, available_balance: null, trial: {status:'pending'} });
+    expect(getBalance).not.toHaveBeenCalled();
+  });
+});
+
 describe('trial preview without an account or installation ID', () => {
   it.each([
     ['euploading.com', true], ['Sub.Euploading.com', true],
-    ['custom.test', true], ['sub.custom.test', true],
+    ['custom.example.net', true], ['sub.custom.example.net', true],
     ['noteuploading.com', false], ['example.org', false],
     ['bmail.bg', false],
   ] as const)('returns only the notice flag for %s', async (domain, unavailable) => {
@@ -91,8 +116,35 @@ describe('trial preview without an account or installation ID', () => {
 });
 
 describe('signup and API key delivery', () => {
+  it.each(['invalid', 'TEST', 'local', 'localhost', 'onion', 'arpa'])('rejects .%s before creating a partial account', async suffix => {
+    const domain = 'probe.' + suffix;
+    expect((await preview(domain)).statusCode).toBe(400);
+    expect((await register('probe@' + domain)).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/v1/account/register',
+      payload: { name: 'probe', contact_email: 'probe@' + domain } })).statusCode).toBe(400);
+    expect(db.agentApp.create).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(createBackendUser).not.toHaveBeenCalled();
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it('does not announce a grant or expose upstream errors while setup is pending', async () => {
+    vi.mocked(createBackendUser).mockRejectedValueOnce(new Error('private-backend-value'));
+    db.agentApp.create.mockResolvedValueOnce({id: 2, status: 'active',
+      metadata: { signup_source: 'email_api_key', trial_decision: 'granted' }});
+    const res = await register('pending@example.org');
+    expect(res.json().data).toMatchObject({ backend_ready: false, trial: { granted: false, amount_usd: 0 } });
+    expect(res.body).not.toContain('private-backend-value');
+    expect(db.agentApp.update.mock.calls[0][0].data.metadata).toMatchObject({
+      backend_sync_pending: true, trial_decision: 'granted', signup_source: 'email_api_key',
+    });
+    for (const body of emailBodies()) {
+      expect(body).toContain('尚未开通');
+      expect(body).not.toContain('is ready');
+    }
+  });
   it.each([
-    ['new@sub.custom.test', 'disposable'],
+    ['new@sub.custom.example.net', 'disposable'],
     ['shared-ip@example.org', 'network_or_device_limit'],
     ['test@bmail.bg', 'missing_installation'],
   ])('creates and syncs a paid-only account for %s (%s)', async (email, reason) => {
@@ -121,7 +173,7 @@ describe('signup and API key delivery', () => {
     const res = await register('new@example.org');
     expect(res.json().data.trial).toMatchObject({ granted: true, amount_usd: 1 });
     expect(db.agentTrialClaim.create).toHaveBeenCalledTimes(1);
-    for (const body of emailBodies()) expect(body).not.toContain('No trial credit');
+    for (const body of emailBodies()) expect(body).toContain('You received $1');
   });
 
   it('also explains the no-trial policy on direct registration without emailing a key', async () => {

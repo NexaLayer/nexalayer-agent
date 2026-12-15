@@ -28,7 +28,7 @@ import { sendApiKeyEmail } from './email.service';
 import { sendLoginCodeEmail } from './email.service';
 import { env } from '../../config/env';
 import { checkTrialClaimSurge } from './trial-monitor.service';
-import { blockedDomain, grantBlock } from './trial-policy';
+import { blockedDomain, grantBlock, trialCreditExpired } from './trial-policy';
 import { sendOpsAlert, OPS_ALERT_EVENTS } from '../ops/ops-alert.service';
 import { maskApiKey } from '../../utils/api-key';
 
@@ -153,6 +153,7 @@ async function syncBackendUserForAgent(input: {
   email?: string | null;
   backendAgentId: number;
   trialBalanceUsd?: number;
+  signupMetadata?: Prisma.JsonValue;
 }) {
   const backendPassword = generateBackendPassword();
   const backendUsername = generateBackendUsername(
@@ -190,18 +191,16 @@ async function syncBackendUserForAgent(input: {
       },
     });
     backendReady = true;
-  } catch (err) {
-    backendSyncError = (err as Error).message;
-    console.error(
-      '[REGISTER] createBackendUser failed:',
-      backendSyncError
-    );
+  } catch {
+    backendSyncError = 'Account setup is pending. Contact support if the issue persists.';
+    console.error('[REGISTER] account sync pending', { agentId: input.agentId });
     await prisma.agentApp.update({
       where: { id: input.agentId },
       data: {
         metadata: {
+          ...(input.signupMetadata && typeof input.signupMetadata === 'object'
+            && !Array.isArray(input.signupMetadata) ? input.signupMetadata : {}),
           backend_sync_pending: true,
-          error: backendSyncError,
         },
       },
     });
@@ -256,7 +255,7 @@ export async function registerAgent(
     api_key: apiKey,
     api_secret: apiSecret,
     status: agent.status,
-    ...(input.contact_email && trialDomainBlock(input.contact_email.split('@').pop()!)
+    ...(backendReady && input.contact_email && trialDomainBlock(input.contact_email.split('@').pop()!)
       ? { message: NO_TRIAL_MESSAGE } : {}),
     backend_ready: backendReady,
     backend_sync_error: backendSyncError,
@@ -531,6 +530,7 @@ export async function requestApiKeyByEmail(
       email: normalizedEmail,
       backendAgentId,
       trialBalanceUsd,
+      signupMetadata: agent.metadata,
     });
 
   onAccountIdentified?.(agent.id);
@@ -549,10 +549,10 @@ export async function requestApiKeyByEmail(
     backend_sync_error: backendSyncError,
     trial: {
       granted: trialBalanceUsd > 0 && backendReady,
-      amount_usd: trialBalanceUsd,
-      expires_at: trialExpiresAt.toISOString(),
+      amount_usd: backendReady ? trialBalanceUsd : 0,
+      ...(backendReady && trialBalanceUsd > 0 ? { expires_at: trialExpiresAt.toISOString() } : {}),
     },
-    message: trialBalanceUsd === 0
+    message: !backendReady ? backendSyncError : trialBalanceUsd === 0
       ? NO_TRIAL_MESSAGE
       : 'If the email address is valid, the API key has been sent.',
   };
@@ -585,19 +585,26 @@ export async function getAgentInfo(agentId: number) {
     },
   });
 
-  const balance = await getBalance(agent.id);
+  const backendReady = Boolean(agent.backendUserId && agent.backendUsername && agent.backendPasswordEnc);
+  const balance = backendReady ? await getBalance(agent.id) : null;
+  const granted = Number(agent.wallet?.trialBalanceUsd ?? 0);
+  const trialStatus = !backendReady ? 'pending'
+    : env.TRIAL_PAUSED_AGENT_IDS.has(String(agent.id)) ? 'paused'
+    : granted <= 0 ? 'not_granted'
+    : trialCreditExpired(agent.wallet?.trialExpiresAt) ? 'expired'
+    : (balance?.available_balance ?? 0) <= 0 ? 'exhausted' : 'available';
 
   return {
     agent_id: agent.id,
     api_key_prefix: maskApiKey(agent.apiKey),
     name: agent.name,
     status: agent.status,
-    balance: balance.balance,
-    cash_balance: balance.cash_balance,
-    available_balance: balance.available_balance,
-    currency: balance.currency,
-    exchange_rate: balance.exchange_rate,
-    exchange_rate_pair: balance.exchange_rate_pair,
+    balance: balance?.balance ?? null,
+    cash_balance: balance?.cash_balance ?? null,
+    available_balance: balance?.available_balance ?? null,
+    currency: balance?.currency ?? 'USD',
+    exchange_rate: balance?.exchange_rate ?? null,
+    exchange_rate_pair: balance?.exchange_rate_pair ?? null,
     total_sessions: agent._count.sessions,
     active_sessions: activeSessions,
     max_active_sessions: agent.maxActiveSessions,
@@ -607,24 +614,13 @@ export async function getAgentInfo(agentId: number) {
       per_day: agent.rateLimitPerDay,
     },
     auth_mode: agent.authMode,
-    trial: agent.wallet
-      ? {
-          is_trial:
-            Number(agent.wallet.trialBalanceUsd) > 0 &&
-            (!agent.wallet.trialExpiresAt || agent.wallet.trialExpiresAt > new Date()),
-          trial_balance: Number(agent.wallet.trialBalanceUsd),
-          trial_expires_at: agent.wallet.trialExpiresAt?.toISOString() ?? null,
-        }
-      : {
-          is_trial: false,
-          trial_balance: 0,
-          trial_expires_at: null,
-        },
-    backend_ready: Boolean(
-      agent.backendUserId &&
-        agent.backendUsername &&
-        agent.backendPasswordEnc
-    ),
+    trial: {
+      status: trialStatus,
+      is_trial: trialStatus === 'available',
+      trial_balance: trialStatus === 'available' && balance ? Math.min(granted, balance.available_balance) : 0,
+      trial_expires_at: agent.wallet?.trialExpiresAt?.toISOString() ?? null,
+    },
+    backend_ready: backendReady,
     contact_email: agent.contactEmail,
     webhook_url: agent.webhookUrl,
     last_active_at: agent.lastActiveAt?.toISOString(),

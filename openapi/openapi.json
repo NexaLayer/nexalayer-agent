@@ -194,7 +194,7 @@
         },
         "responses": {
           "200": {
-            "description": "API Key email accepted.",
+            "description": "Check backend_ready before creating a session. The first signup includes trial.granted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -202,6 +202,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         }
       }
@@ -431,7 +434,7 @@
         },
         "responses": {
           "202": {
-            "description": "Session creation accepted. Poll GET /sessions/{session_id}.",
+            "description": "Poll GET /sessions/{session_id} only while creating. Stop on error and check health.last_error_type. HTTP 402 on creation has no session to poll.",
             "content": {
               "application/json": {
                 "schema": {
@@ -621,6 +624,9 @@
         "responses": {
           "200": {
             "description": "Session usage."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1335,7 +1341,9 @@
         "name": "session_id",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         }
       },
       "IdempotencyKey": {

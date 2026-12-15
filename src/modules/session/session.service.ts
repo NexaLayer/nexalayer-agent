@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
 import { readUsageAttribution } from './usage-attribution';
 import { exitObservationEnabled, formatExitObservation, type ExitState } from './exit-observation';
@@ -19,7 +20,7 @@ import {
   ListSessionsQuery,
 } from './session.schema';
 import { shouldReleaseStaticResource } from './session-lifecycle';
-import { confirmedPayment } from '../account/trial-policy';
+import { confirmedPayment, trialCreditExpired } from '../account/trial-policy';
 import { createBudgetedSession } from '../account/budget.service';
 import { refundableCharge } from '../../utils/billing';
 import {
@@ -79,6 +80,7 @@ export async function createSession(
   assertProtocolSupported(input.session_type, input.protocol);
   const agent = await prisma.agentApp.findUnique({
     where: { id: agentId },
+    include: { wallet: { select: { trialExpiresAt: true } } },
   });
   if (!agent) {
     throw new AppError(
@@ -134,6 +136,9 @@ export async function createSession(
   if (trial && env.TRIAL_PAUSED_AGENT_IDS.has(String(agentId))) {
     throw new AppError(ERROR_CODES.TRIAL_NOT_ELIGIBLE, 'Trial access is paused. Contact support for review.');
   }
+  if (trial && input.provisioning_mode !== 'existing' && trialCreditExpired(agent.wallet?.trialExpiresAt)) {
+    throw new AppError(ERROR_CODES.TRIAL_NOT_ELIGIBLE, 'Trial credit has expired.');
+  }
   if (input.provisioning_mode === 'existing') {
     const product =
       input.session_type === SESSION_TYPE.DYNAMIC
@@ -185,7 +190,7 @@ export async function createSession(
         resource_source: 'existing',
       },
       message:
-        'Session is attaching an existing resource. Poll GET /v1/sessions/:id for status.',
+        'Attaching an existing resource. Poll GET /v1/sessions/:id only while status is creating. On error, stop and check health.last_error_type.',
       created_at: session.createdAt.toISOString(),
     };
   }
@@ -203,7 +208,13 @@ export async function createSession(
     assertStaticOrderTerms(input, product);
     assertPriceMatches(product.price, product.upstreamPrice ?? product.price);
   }
-  const rate = await backend.getUsdtRate(userToken);
+  // Fetch before taking the budget lock. The order service still checks the
+  // balance again when purchasing, since other requests may spend it meanwhile.
+  const dynamic = input.session_type === SESSION_TYPE.DYNAMIC;
+  const [rate, balanceCny] = await Promise.all([
+    backend.getUsdtRate(userToken),
+    dynamic ? backend.getBalance(userToken) : undefined,
+  ]);
   const exchangeRate = Number(
     rate.effective_rate ?? rate.rate
   );
@@ -214,8 +225,11 @@ export async function createSession(
     );
   }
   const quantity = input.quantity ?? 1;
-  const priceFactor = input.session_type === SESSION_TYPE.STATIC ? staticOrderPriceFactor(product) : 1;
-  const estimatedAmountCny = product.price * quantity * priceFactor;
+  // Match the backend's decimal multiplication for fractional GB. USD cents
+  // are for display and budget limits only (e.g. 1.5 CNY × 0.2 GB = 0.3).
+  const estimatedAmountCny = dynamic
+    ? new Prisma.Decimal(product.price).times(quantity).toNumber()
+    : product.price * quantity * staticOrderPriceFactor(product);
   const estimatedAmountUsd =
     Math.round(
       (estimatedAmountCny / exchangeRate) * 100
@@ -244,7 +258,7 @@ export async function createSession(
         backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
         estimatedChargeUsd: estimatedAmountUsd,
-    }, trial
+    }, trial, balanceCny
   );
 
   provisionSessionAsync(
@@ -257,7 +271,8 @@ export async function createSession(
     },
     input,
     product,
-    exchangeRate
+    exchangeRate,
+    estimatedAmountCny
   ).catch((err) => {
     console.error(
       `Async provision failed for ${sessionId}:`,
@@ -287,7 +302,7 @@ export async function createSession(
         : undefined,
     },
     message:
-      'Session is being created. Poll GET /v1/sessions/:id for status.',
+      'Poll GET /v1/sessions/:id only while status is creating. On error, stop and check health.last_error_type.',
     created_at: session.createdAt.toISOString(),
   };
 }
@@ -508,7 +523,8 @@ async function provisionSessionAsync(
   },
   input: CreateSessionRequest,
   product: ProductInfo,
-  exchangeRate: number
+  exchangeRate: number,
+  totalAmount: number
 ): Promise<void> {
   let balanceBefore: number | undefined;
   let userToken: string | undefined;
@@ -540,8 +556,6 @@ async function provisionSessionAsync(
     }
 
     const qty = input.quantity ?? 1;
-    const priceFactor = input.session_type === SESSION_TYPE.STATIC ? staticOrderPriceFactor(product) : 1;
-    const totalAmount = product.price * qty * priceFactor;
 
     let expiresAt: Date | undefined;
 
@@ -698,8 +712,12 @@ async function provisionSessionAsync(
       }, { dedupeKey: `session:${sessionDbId}` });
     }
 
+    // A rejected open has no debit. A concurrent purchase by the same account
+    // must not turn a balance change into a refund for this failed request.
+    const rejectedBeforeOrder = input.session_type === SESSION_TYPE.DYNAMIC &&
+      !backendOrderNo && failure.code === ERROR_CODES.INSUFFICIENT_BALANCE;
     let refundedCny = 0;
-    if (userToken && balanceBefore !== undefined && agent.backendUserId) {
+    if (!rejectedBeforeOrder && userToken && balanceBefore !== undefined && agent.backendUserId) {
       try {
         const balanceAfter = await backend.getBalance(userToken);
         const chargedCny = refundableCharge(balanceBefore, balanceAfter);
@@ -737,7 +755,8 @@ async function provisionSessionAsync(
       where: { id: sessionDbId },
       data: {
         status: SESSION_STATUS.ERROR,
-        estimatedChargeUsd: refundedCny > 0 ? 0 : undefined,
+        backendOrderNo,
+        estimatedChargeUsd: rejectedBeforeOrder || refundedCny > 0 ? 0 : undefined,
         lastErrorType: failure.code,
       },
     });

@@ -4,7 +4,7 @@ import { trialLimitReason } from './trial-policy';
 import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
 import { prisma } from '../../app';
 import { AppError } from '../../utils/response';
-import { ERROR_CODES } from '../../config/constants';
+import { ERROR_CODES, SESSION_TYPE } from '../../config/constants';
 import type { UpdateBudgetRequest } from './account.schema';
 
 function number(value: Prisma.Decimal | number | null | undefined): number {
@@ -17,17 +17,29 @@ function startOfUtcDay(): Date {
 }
 
 async function spend(agentId: number, tx: Prisma.TransactionClient = prisma) {
+  // DELETE used to make a rejected dynamic purchase count again by changing
+  // error to terminated while preserving its estimate. Keep all reservations,
+  // confirmed purchases and ambiguous historical rows, including NULL errors.
+  const where: Prisma.AgentSessionWhereInput = {
+    agentId,
+    status: { notIn: ['error', 'failed', 'cancelled'] },
+    OR: [
+      { status: { not: 'terminated' } },
+      { sessionType: { not: 'dynamic' } },
+      { provisioningMode: { not: 'purchase' } },
+      { lastErrorType: null },
+      { lastErrorType: { not: ERROR_CODES.INSUFFICIENT_BALANCE } },
+      { backendOrderNo: { not: null } },
+      { confirmedProvisioningUsd: { not: null } },
+    ],
+  };
   const [lifetime, daily] = await Promise.all([
     tx.agentSession.aggregate({
-      where: { agentId, status: { notIn: ['error', 'failed', 'cancelled'] } },
+      where,
       _sum: { estimatedChargeUsd: true },
     }),
     tx.agentSession.aggregate({
-      where: {
-        agentId,
-        createdAt: { gte: startOfUtcDay() },
-        status: { notIn: ['error', 'failed', 'cancelled'] },
-      },
+      where: { ...where, createdAt: { gte: startOfUtcDay() } },
       _sum: { estimatedChargeUsd: true },
     }),
   ]);
@@ -115,7 +127,8 @@ export async function createBudgetedSession(
   agentId: number,
   amountUsd: number,
   data: Prisma.AgentSessionUncheckedCreateInput,
-  trial?: { quantity: number }
+  trial?: { quantity: number },
+  balanceCny?: number
 ) {
   let blockedDetails: Record<string, unknown> | null = null;
   const session = await prisma.$transaction(async (tx) => {
@@ -173,6 +186,20 @@ export async function createBudgetedSession(
           paused: false,
         };
         return null;
+      }
+    }
+    if (data.sessionType === SESSION_TYPE.DYNAMIC) {
+      if (balanceCny === undefined || !Number.isFinite(balanceCny)) {
+        throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Account balance is unavailable.');
+      }
+      // The catalog does not expose tier discounts. A positive CNY balance
+      // may cover the final price even when it is below the displayed estimate.
+      if (balanceCny <= 0) {
+        throw new AppError(ERROR_CODES.INSUFFICIENT_BALANCE, 'Insufficient balance. No session or order was created.', {
+          estimated_charge_usd: amountUsd,
+          available_usd: 0,
+          available_cny: balanceCny,
+        });
       }
     }
     return tx.agentSession.create({ data });

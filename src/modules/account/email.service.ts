@@ -9,7 +9,8 @@ type ApiKeyEmailInput = {
   trialBalanceUsd?: number;
 };
 
-function trialNotice({ trialBalanceUsd }: ApiKeyEmailInput): string[] {
+function trialNotice({ trialBalanceUsd, backendReady }: ApiKeyEmailInput): string[] {
+  if (!backendReady) return ['账户尚未开通，暂时无法创建会话。如问题持续，请联系支持团队。'];
   if (trialBalanceUsd === 0) return [
     'No trial credit was granted for this signup. You can top up your balance in the dashboard before creating a paid session.',
     '注册成功，本次未获得试用额度。你可以登录控制台充值后再创建付费会话。',
@@ -19,8 +20,8 @@ function trialNotice({ trialBalanceUsd }: ApiKeyEmailInput): string[] {
     '请在下单前登录控制台查看当前余额。',
   ];
   return [
-    'Eligible accounts may receive up to $1 for Dynamic Proxy Pool 2 (up to 0.2 GB per session), subject to availability. Check your balance before ordering.',
-    '符合条件的新账户有机会获得最高 1 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额。',
+    `You received $${trialBalanceUsd} in trial credit for Dynamic Proxy Pool 2 (up to 0.2 GB per session). Check your balance and trial expiry before ordering.`,
+    `本次已发放 ${trialBalanceUsd} 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额和到期时间。`,
   ];
 }
 
@@ -39,8 +40,8 @@ function buildText(input: ApiKeyEmailInput): string {
     : 'Your API key has been created, but backend resource provisioning is still pending. Please retry shortly or contact support if it does not become ready.';
 
   return [
-    'Your NexaLayer API Key is ready.',
-    '你的 NexaLayer API Key 已就绪。',
+    'Your NexaLayer API Key',
+    '你的 NexaLayer API Key',
     '',
     `API Key: ${input.apiKey}`,
     '',
@@ -62,8 +63,7 @@ function buildHtml(input: ApiKeyEmailInput): string {
 
   return `
     <div style="font-family:Inter,Arial,sans-serif;color:#0f172a;line-height:1.6">
-      <h2 style="margin:0 0 16px">Your NexaLayer API Key is ready</h2>
-      <p style="margin:0 0 16px">你的 NexaLayer API Key 已就绪。</p>
+      <h2 style="margin:0 0 16px">Your NexaLayer API Key</h2>
       <p>${readyLine}</p>
       <p style="margin:16px 0 8px">API Key</p>
       <pre style="padding:14px;border-radius:8px;background:#0f172a;color:#e2e8f0;white-space:pre-wrap">${escapeHtml(input.apiKey)}</pre>
@@ -100,8 +100,8 @@ export async function sendApiKeyEmail(
       body: JSON.stringify({
         from: `NexaLayer <${env.RESEND_FROM_EMAIL}>`,
         to: input.to,
-        subject:
-          'Your NexaLayer API Key is ready / NexaLayer API Key 已就绪',
+        subject: input.backendReady ? 'Your NexaLayer API Key is ready / NexaLayer API Key 已就绪'
+          : 'NexaLayer account setup pending / NexaLayer 账户开通中',
         text: buildText(input),
         html: buildHtml(input),
       }),

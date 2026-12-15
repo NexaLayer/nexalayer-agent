@@ -198,8 +198,10 @@ Call `GET /v1/products/regions` with your API key. Use the selected product's
 to `/v1/sessions` with `session_type: "static"` in purchase mode. To use the
 catalog term, omit `duration`. If provided, it must match the selected
 product's advertised `duration` and `duration_unit`. An accepted session
-returns HTTP 202. Poll `GET /v1/sessions/:id` for its provisioning outcome and
-check the existing order before placing another after a timeout.
+returns HTTP 202. Poll `GET /v1/sessions/:id` only while the status is
+`creating`. On `error`, stop and check `health.last_error_type`. Check the
+existing order before placing another after a timeout. A synchronous HTTP
+402 returns no session to poll. A usage request requires a nonempty session ID.
 
 ### Customer activity for operators
 
@@ -210,6 +212,37 @@ customers. Counts cover the requested range. The response caps operation and
 session detail per customer and flags truncation. A 202 counts as accepted,
 and provisioning success or failure is recorded separately. Session status is
 the current state of sessions created or updated within the range.
+
+Use `http_requests` and `http_failures` for client requests. The separate
+`provisioning_events` and `provisioning_failures` counters distinguish
+asynchronous outcomes from HTTP responses. The original totals still include
+both. The report includes the signup trial decision when recorded, the
+original grant, account readiness and the current expiry and pause flags.
+On the first page, `read_clusters` lists three or more account IDs with
+successful paired account and session-list reads from the same observed
+address and client in a five-minute window. Shared networks and intermediaries
+can produce matches. Use them for review only.
+
+### Reconcile a completed Singapore day
+
+From an operator environment with dev dependencies installed, inject separate
+read-only TLS connection strings as `NEXA_REPORT_DATABASE_URL` and
+`RESOURCE_REPORT_DATABASE_URL` for the agent and resource databases.
+Keep them outside the API service and shell history. Optionally inject
+`TRIAL_PAUSED_AGENT_IDS` to include current operator pauses.
+
+```sh
+npx tsx scripts/customer-activity-daily.ts YYYY-MM-DD
+```
+
+The JSON contains all accounts registered by the end of the day, including
+those with traffic and no API requests. Join by `agent_id`. Daily usage is
+the difference between consecutive cumulative snapshots. Missing or reset
+snapshots yield null. Remaining bytes come from purchased entitlements less
+usage at report time. Disabled resources contribute no usable balance.
+Settled cash excludes initial credits. Consumption is gross and can include
+promotional funds. An unverified account link leaves the ledger and quota
+unknown. The expired-credit review flag never changes account access.
 
 ### Exit continuity and target health
 

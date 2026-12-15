@@ -78,11 +78,12 @@ paths:
                 referral_code: { type: string }
       responses:
         "200":
-          description: API Key email accepted.
+          description: Check backend_ready before creating a session. The first signup includes trial.granted.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/RequestApiKeyResponse"
+        "400": { $ref: "#/components/responses/BadRequest" }
   /account/register:
     post:
       summary: Register an Agent account and receive API credentials.
@@ -181,7 +182,7 @@ paths:
               $ref: "#/components/schemas/CreateSessionRequest"
       responses:
         "202":
-          description: Session creation accepted. Poll GET /sessions/{session_id}.
+          description: Poll GET /sessions/{session_id} only while creating. Stop on error and check health.last_error_type. HTTP 402 on creation has no session to poll.
           content:
             application/json:
               schema:
@@ -251,6 +252,7 @@ paths:
       responses:
         "200":
           description: Session usage.
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
   /sessions/{session_id}/renew:
@@ -554,7 +556,7 @@ components:
       in: path
       name: session_id
       required: true
-      schema: { type: string }
+      schema: { type: string, minLength: 1, pattern: '\S' }
     IdempotencyKey:
       in: header
       name: Idempotency-Key

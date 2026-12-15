@@ -1,5 +1,7 @@
 import { z } from 'zod/v3';
 import { prisma } from '../../app';
+import { env } from '../../config/env';
+import { trialCreditExpired } from '../account/trial-policy';
 import { HTTP_STATUS_FOR_ERROR, ERROR_CODES } from '../../config/constants';
 import { AppError } from '../../utils/response';
 import { activityReason, safeActivityParameters } from './activity-reason';
@@ -38,6 +40,37 @@ const activityQuery = z.object({
   limit: z.coerce.number().int().positive().max(100).default(25),
 });
 
+const decisions = new Set(['disabled', 'disposable', 'missing_installation', 'granted',
+  'trial_budget_exhausted', 'trial_domain_cluster', 'network_or_device_limit']);
+
+function signupDecision(metadata: unknown, hasClaim: boolean) {
+  const value = (metadata as {trial_decision?: unknown} | null)?.trial_decision;
+  return typeof value === 'string' && decisions.has(value) ? value : hasClaim ? 'granted' : null;
+}
+
+// Compare paired reads across the entire range, including adjacent result pages.
+// The network and user-agent values stay inside the database. A shared client
+// is a review signal only and cannot change anyone's access.
+async function readClusters(from: Date, to: Date) {
+  return prisma.$queryRaw<{ first_at: Date; last_at: Date; agent_ids: number[] }[]>`
+    WITH paired AS (
+      SELECT agent_id, ip_address, user_agent,
+             floor(extract(epoch FROM created_at) / 300) AS bucket,
+             min(created_at) AS first_at, max(created_at) AS last_at
+      FROM agent_api_logs
+      WHERE created_at >= ${from} AND created_at < ${to}
+        AND method = 'GET' AND status_code = 200
+        AND path IN ('/v1/account/info', '/v1/sessions')
+        AND agent_id IS NOT NULL AND ip_address <> '' AND user_agent <> ''
+      GROUP BY agent_id, ip_address, user_agent, bucket
+      HAVING count(DISTINCT path) = 2
+    )
+    SELECT min(first_at) AS first_at, max(last_at) AS last_at,
+           array_agg(agent_id ORDER BY agent_id) AS agent_ids
+    FROM paired GROUP BY ip_address, user_agent, bucket
+    HAVING count(*) >= 3 ORDER BY first_at, agent_ids`;
+}
+
 export async function listCustomerActivity(input: unknown) {
   const query = activityQuery.parse(input);
   const from = new Date(query.from);
@@ -61,6 +94,11 @@ export async function listCustomerActivity(input: unknown) {
       id: true,
       name: true,
       backendUsername: true,
+      backendUserId: true,
+      metadata: true,
+      wallet: { select: { trialExpiresAt: true } },
+      trialClaims: { select: { claimedAmountUsd: true }, take: 1, orderBy: { claimedAt: 'asc' } },
+      _count: { select: { sessions: { where: { status: { in: ['active','creating'] } } } } },
       createdAt: true,
       apiLogs: {
         where: { createdAt: range },
@@ -80,19 +118,25 @@ export async function listCustomerActivity(input: unknown) {
     },
   });
   const page = agents.slice(0, query.limit);
+  const readGroups = query.after === 0 ? await readClusters(from, to) : undefined;
   const counts = await prisma.agentApiLog.groupBy({
-    by: ['agentId', 'statusCode'],
+    by: ['agentId', 'statusCode', 'method'],
     where: { agentId: { in: page.map((agent) => agent.id) }, createdAt: range },
     _count: { _all: true },
   });
 
   return {
     from, to,
+    read_clusters: readGroups,
     next_after: agents.length > query.limit ? page.at(-1)?.id : null,
     customers: page.map((agent) => {
-      const totals = { succeeded: 0, failed: 0, accepted: 0 };
+      const totals = { succeeded: 0, failed: 0, accepted: 0, http_requests: 0, http_failures: 0,
+        provisioning_events: 0, provisioning_failures: 0 };
       for (const row of counts) {
         if (row.agentId !== agent.id || row.statusCode === null) continue;
+        const event = row.method === 'EVENT';
+        totals[event ? 'provisioning_events' : 'http_requests'] += row._count._all;
+        if (row.statusCode >= 400) totals[event ? 'provisioning_failures' : 'http_failures'] += row._count._all;
         if (row.statusCode >= 400) totals.failed += row._count._all;
         else if (row.statusCode === 202) totals.accepted += row._count._all;
         else if (row.statusCode >= 200 && row.statusCode < 300) totals.succeeded += row._count._all;
@@ -102,6 +146,13 @@ export async function listCustomerActivity(input: unknown) {
         username: agent.backendUsername ?? agent.name,
         client_name: agent.name,
         registered_at: agent.createdAt,
+        backend_ready: Boolean(agent.backendUserId && agent.backendUsername),
+        signup_trial_decision: signupDecision(agent.metadata, agent.trialClaims.length > 0),
+        trial_grant_usd: agent.trialClaims.length ? Number(agent.trialClaims[0].claimedAmountUsd) : 0,
+        trial_expires_at: agent.wallet?.trialExpiresAt ?? null,
+        trial_expired_now: trialCreditExpired(agent.wallet?.trialExpiresAt),
+        trial_paused_now: env.TRIAL_PAUSED_AGENT_IDS.has(String(agent.id)),
+        active_or_creating_now: agent._count.sessions,
         ...totals,
         operations_truncated: agent.apiLogs.length > 500,
         sessions_truncated: agent.sessions.length > 500,
