@@ -271,7 +271,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /billing/recharge:
     post:
-      summary: Create a recharge order.
+      summary: Create a Waffo Pancake checkout for human payment.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -286,7 +286,7 @@ paths:
               properties:
                 amount: { type: number, minimum: 10 }
                 amount_usd: { type: number, minimum: 10 }
-                currency: { type: string, enum: [USDT], default: USDT }
+                currency: { type: string, enum: [USD], default: USD }
       responses:
         "201":
           description: Recharge order created.
@@ -296,6 +296,14 @@ paths:
                 $ref: "#/components/schemas/RechargeResponse"
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /billing/recharge/{order_id}/status:
+    get:
+      summary: Check an owned top-up. Closing checkout does not confirm payment.
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Card orders return pending, paid, expired or refund_review. Legacy orders retain their original status format.
   /billing/transactions:
     get:
       summary: List billing transactions.
@@ -696,12 +704,11 @@ components:
           properties:
             order_id: { type: string }
             amount_usd: { type: number }
-            amount_usdt: { type: number }
+            checkout_url: { type: string, format: uri }
+            expires_at: { type: string, format: date-time }
+            currency: { type: string, enum: [USD] }
             amount_cny: { type: number }
             exchange_rate: { type: number }
-            network: { type: string, example: TRC20 }
-            wallet_address: { type: string }
-            wallet_explorer_url: { type: string, format: uri }
             status: { type: string }
     RequestApiKeyResponse:
       type: object

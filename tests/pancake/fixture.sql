@@ -1,0 +1,3 @@
+CREATE TABLE users(id int PRIMARY KEY,agent_id int,is_agent boolean default false,is_admin boolean default false,balance numeric default 0,total_recharge numeric,month_recharge numeric,updated_at timestamp);
+insert into users(id,agent_id,is_agent,is_admin) values (1,null,false,true),(2,1,true,false),(3,2,false,false);
+CREATE TABLE transactions(transaction_no varchar(32) unique,user_id int,agent_id int,order_no varchar(32),amount numeric,balance numeric,type text,status text,remark text,payment_channel text,payment_asset text,external_transaction_id text,created_at timestamp,updated_at timestamp);

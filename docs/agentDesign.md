@@ -1488,37 +1488,7 @@ Retry-After: 30           # 仅 429 时返回
 
 #### POST /v1/billing/recharge
 
-创建充值订单。
-
-**请求**:
-```json
-{
-  "amount": 500.00,
-  "payment_method": "usdt",
-  "currency": "CNY"
-}
-```
-
-**响应**:
-```json
-{
-  "success": true,
-  "data": {
-    "order_id": "PAY20260215100000xxxx",
-    "amount": 500.00,
-    "amount_usdt": 69.44,
-    "usdt_rate": 7.2,
-    "wallet_address": "TXxxxxxxxxxxxxxxxxxxxx",
-    "network": "TRC20",
-    "expire_time": "2026-02-15T11:00:00Z",
-    "status": "pending"
-  }
-}
-```
-
-#### GET /v1/billing/recharge/:order_id/status
-
-查询充值订单状态。
+按美元创建 Waffo Pancake 结账链接，账户持有人完成支付。请求与状态查询见 [充值手册](agentManual.md)。
 
 #### GET /v1/billing/transactions
 
@@ -3129,39 +3099,7 @@ Agent              Agent Layer              代理后端
 
 ### 7.5 充值流程
 
-```
-Agent              Agent Layer              代理后端
-  │                    │                       │
-  │ POST /billing/     │                       │
-  │ recharge           │                       │
-  ├───────────────────►│                       │
-  │                    │                       │
-  │                    │ POST /api/usdt/       │
-  │                    │ create-order           │
-  │                    ├──────────────────────►│
-  │                    │◄──────────────────────┤
-  │                    │                       │
-  │ 返回支付信息        │                       │
-  │◄───────────────────┤                       │
-  │                    │                       │
-  │  ... Agent 完成支付 ...                     │
-  │                    │                       │
-  │ GET /billing/      │                       │
-  │ recharge/{id}/     │                       │
-  │ status             │                       │
-  ├───────────────────►│                       │
-  │                    │ GET /api/usdt/        │
-  │                    │ check-status           │
-  │                    ├──────────────────────►│
-  │                    │◄──────────────────────┤
-  │                    │                       │
-  │                    │ 更新本地余额缓存       │
-  │                    │                       │
-  │ 返回充值状态        │                       │
-  │◄───────────────────┤                       │
-```
-
----
+创建订单 → 人工完成托管支付 → 验证签名、环境、店铺、订单和金额 → 计费库事务内写流水和余额 → 查询状态。详见 [上线说明](pancake.md)。
 
 ## 8. 安全设计
 
@@ -4116,8 +4054,8 @@ Agent Layer 对代理后端 API 的调用映射：
 | `POST /v1/account/register` | `POST /api/open/app/user/v2`（兼容回退 `user/create/v2`） | 创建后端用户 |
 | `POST /v1/auth/token` | `POST /api/auth/login` | 获取后端 Token |
 | `GET /v1/billing/balance` | `GET /api/open/app/user/balance/current` | 查询余额 |
-| `POST /v1/billing/recharge` | `POST /api/usdt/create-order` (`amount_cny`) | 创建充值单 |
-| `GET /v1/billing/recharge/:id/status` | `GET /api/usdt/check-status` | 充值状态 |
+| `POST /v1/billing/recharge` | Waffo Pancake checkout | 创建充值单 |
+| `GET /v1/billing/recharge/:id/status` | 计费库查询（旧订单走原通道） | 充值状态 |
 | `GET /v1/products` | `POST /api/open/app/product/query-standard/v2` | 动态/静态标准产品列表 |
 | `GET /v1/products/regions` | `GET /api/areas/hierarchy` | 地域列表 |
 | `POST /v1/sessions` (dynamic) | `POST /api/business/dynamic-proxy/open`，必要时兜底 `POST /api/business/dynamic-proxy/extract` | 开通/充值动态代理账号并返回可用代理 |

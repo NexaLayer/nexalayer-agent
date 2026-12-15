@@ -57,6 +57,19 @@ export async function handleRecharge(
   return sendSuccess(reply, result, 201, request.startTime);
 }
 
+export async function handleUsdtRecharge(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<FastifyReply> {
+  const ctx = getCtx(request);
+  const body = rechargeSchema.parse(request.body);
+  const result = await billingService.createUsdtRecharge(
+    ctx.agentId,
+    body.amount_usd!
+  );
+  return sendSuccess(reply, result, 201, request.startTime);
+}
+
 export async function handleRechargeStatus(
   request: FastifyRequest<{
     Params: { order_id: string };

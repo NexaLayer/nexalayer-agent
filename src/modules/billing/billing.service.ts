@@ -1,3 +1,4 @@
+import { startCheckout, checkoutStatus } from './pancake';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../app';
 import { decrypt } from '../../utils/crypto';
@@ -131,6 +132,39 @@ export async function createRecharge(
   const exchangeRate = effectiveRate(
     await backend.getUsdtRate(userToken)
   );
+  const uid=await billingUser(agentId);
+  return startCheckout(agentId,uid,amountUsd,exchangeRate);
+}
+
+async function billingUser(agentId:number) {
+  const user=await prisma.agentApp.findUnique({where:{id:agentId},select:{backendUserId:true}});
+  if (!user?.backendUserId) throw new AppError(ERROR_CODES.BACKEND_ERROR,'Billing account unavailable');
+  return user.backendUserId;
+}
+
+export async function createUsdtRecharge(
+  agentId: number,
+  amountUsd: number
+) {
+  if (process.env.NL_USDT_BACKUP_ENABLED !== 'true') {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Backup payment channel unavailable');
+  }
+  if (amountUsd < DEFAULT_MIN_RECHARGE_USD) {
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      `Minimum recharge is ${DEFAULT_MIN_RECHARGE_USD} USD`,
+      {
+        minimum_recharge_usd: DEFAULT_MIN_RECHARGE_USD,
+        currency: CURRENCY,
+      }
+    );
+  }
+
+  const userToken =
+    await getAgentBackendToken(agentId);
+  const exchangeRate = effectiveRate(
+    await backend.getUsdtRate(userToken)
+  );
   // The backend checks the exact USDT minimum before allocating an invoice.
   const minimumCny = new Prisma.Decimal(exchangeRate)
     .times(DEFAULT_MIN_RECHARGE_USD)
@@ -194,6 +228,7 @@ export async function checkRechargeStatus(
   agentId: number,
   orderId: string
 ) {
+  if (/^NL[a-f0-9]{30}$/.test(orderId)) return checkoutStatus(agentId,await billingUser(agentId),orderId);
   const userToken =
     await getAgentBackendToken(agentId);
   const order = await backend.checkUsdtOrderStatus(

@@ -12,7 +12,7 @@ export const rechargeSchema = z
       .positive()
       .multipleOf(0.01)
       .optional(),
-    currency: z.string().default('USDT'),
+    currency: z.literal('USD').default('USD'),
   })
   .transform((value) => ({
     amount_usd:

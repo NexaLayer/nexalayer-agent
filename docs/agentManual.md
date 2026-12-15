@@ -358,74 +358,13 @@ curl -X GET \
 }
 ```
 
-### 4.2 USDT 充值
+### 4.2 账户持有人充值
 
-#### Step 1: 创建充值订单
+调用 `POST /v1/billing/recharge`，请求体为 `{"amount_usd":10,"currency":"USD"}`。最低 10 美元，可精确到美分。每次新的充值意图使用独立的 Idempotency-Key。
 
-```bash
-curl -X POST \
-  https://api.nexalayer.net/v1/billing/recharge \
-  -H "X-API-Key: <api_key>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "amount": 500.00,
-    "payment_method": "usdt"
-  }'
-```
+将返回的 `data.checkout_url` 交给账户持有人，在 Waffo Pancake 收银台付款。Agent 只能在用户设定的预算内消费。税费和账单描述以收银台为准。按订单汇率折成人民币入账，美元余额按实时汇率展示。
 
-**响应**:
-```json
-{
-  "success": true,
-  "data": {
-    "order_id": "PAY20260215100000xxxx",
-    "amount": 500.00,
-    "amount_usdt": 69.44,
-    "usdt_rate": 7.2,
-    "wallet_address": "TXxxxxxxxxxxxxxxxxxxxx",
-    "network": "TRC20",
-    "expire_time": "2026-02-15T11:00:00Z",
-    "status": "pending"
-  }
-}
-```
-
-#### Step 2: 转账 USDT
-
-向返回的 `wallet_address` 转账 `amount_usdt` 数量的 USDT（TRC20 网络）。
-
-#### Step 3: 查询充值状态
-
-```bash
-curl -X GET \
-  "https://api.nexalayer.net/v1/billing/recharge/PAY20260215100000xxxx/status" \
-  -H "X-API-Key: <api_key>"
-```
-
-**响应**:
-```json
-{
-  "success": true,
-  "data": {
-    "order_id": "PAY20260215100000xxxx",
-    "status": "paid",
-    "amount": 500.00,
-    "paid_amount_usdt": 69.44,
-    "confirmations": 6,
-    "completed_at": "2026-02-15T10:15:00Z"
-  }
-}
-```
-
-**充值状态说明**:
-
-| 状态 | 说明 |
-|------|------|
-| `pending` | 等待支付 |
-| `confirming` | 已检测到链上交易，等待确认 |
-| `paid` | 支付成功，余额已到账 |
-| `expired` | 订单已过期 |
-| `failed` | 支付失败 |
+通过 `GET /v1/billing/recharge/{order_id}/status` 查询本人订单。只有 paid 表示已入账。pending 表示待确认，expired 表示已过期，refund_review 表示退款待核对。关闭收银台不会触发取消回跳。收到返回链接后也必须查单，禁止仅凭跳转认定付款成功。
 
 ### 4.3 查看交易记录
 
@@ -2232,7 +2171,7 @@ curl -X POST \
 
 ### Q4: 充值后多久到账？
 
-**A**: USDT 充值通常在 6 个区块确认后到账（约 3-10 分钟）。可以通过充值状态查询接口实时查看状态。
+**A**: 卡支付以服务端验签和入账结果为准。可以通过充值状态查询接口实时查看状态。
 
 ### Q5: 频率限制是多少？
 
@@ -2267,7 +2206,7 @@ curl -X POST \
 ### Q10: 如何申请试用？
 
 **A**: 联系 售后邮箱 support@nexalayer.net（备用 Telegram @LEWISMIN），
-由售后为对应邮箱账号配置资源；也可以自行通过 USDT 充值后直接使用。
+由售后为对应邮箱账号配置资源；也可以自行通过 Waffo Pancake 充值后直接使用。
 
 ### Q11: 为什么要上报 Telemetry？
 

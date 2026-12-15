@@ -1,3 +1,4 @@
+import { pancakeRoutes } from './modules/billing/pancake';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
@@ -125,6 +126,7 @@ export async function buildApp() {
   await app.register(sessionRoutes, {
     prefix: `${API_PREFIX}/sessions`,
   });
+  await app.register(pancakeRoutes, { prefix: API_PREFIX + '/billing/waffo' });
   await app.register(billingRoutes, {
     prefix: `${API_PREFIX}/billing`,
   });

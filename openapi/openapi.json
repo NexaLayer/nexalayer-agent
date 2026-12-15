@@ -622,7 +622,7 @@
     },
     "/billing/recharge": {
       "post": {
-        "summary": "Create a recharge order.",
+        "summary": "Create a Waffo Pancake checkout for human payment.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -658,9 +658,9 @@
                   "currency": {
                     "type": "string",
                     "enum": [
-                      "USDT"
+                      "USD"
                     ],
-                    "default": "USDT"
+                    "default": "USD"
                   }
                 }
               }
@@ -683,6 +683,26 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/billing/recharge/{order_id}/status": {
+      "get": {
+        "summary": "Check an owned top-up. Closing checkout does not confirm payment.",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Card orders return pending, paid, expired or refund_review. Legacy orders retain their original status format."
           }
         }
       }
@@ -1685,25 +1705,25 @@
               "amount_usd": {
                 "type": "number"
               },
-              "amount_usdt": {
-                "type": "number"
+              "checkout_url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "USD"
+                ]
               },
               "amount_cny": {
                 "type": "number"
               },
               "exchange_rate": {
                 "type": "number"
-              },
-              "network": {
-                "type": "string",
-                "example": "TRC20"
-              },
-              "wallet_address": {
-                "type": "string"
-              },
-              "wallet_explorer_url": {
-                "type": "string",
-                "format": "uri"
               },
               "status": {
                 "type": "string"
