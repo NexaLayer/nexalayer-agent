@@ -364,6 +364,8 @@ curl -X GET \
 
 将返回的 `data.checkout_url` 交给账户持有人，在 Waffo Pancake 收银台付款。Agent 只能在用户设定的预算内消费。税费和账单描述以收银台为准。原始充值金额按美元保留，账户余额按最新有效汇率折算为美元。
 
+独立 USDT (TRC20) 渠道使用 `POST /v1/billing/recharge/usdt`，金额参数相同。由用户按订单指定地址和金额转账。两种方式共享余额，按 source（waffo / usdt）分别对账。
+
 通过 `GET /v1/billing/recharge/{order_id}/status` 查询本人订单。只有 paid 表示已入账。pending 表示待确认，expired 表示已过期，refund_review 表示退款待核对。关闭收银台不会触发取消回跳。收到返回链接后也必须查单，禁止仅凭跳转认定付款成功。
 
 ### 4.3 查看交易记录
@@ -2206,7 +2208,7 @@ curl -X POST \
 ### Q10: 如何申请试用？
 
 **A**: 联系 售后邮箱 support@nexalayer.net（备用 Telegram @LEWISMIN），
-由售后为对应邮箱账号配置资源；也可以自行通过 Waffo Pancake 充值后直接使用。
+由售后为对应邮箱账号配置资源；也可以自行通过 Waffo Pancake 或独立 USDT (TRC20) 渠道 充值后直接使用。
 
 ### Q11: 为什么要上报 Telemetry？
 

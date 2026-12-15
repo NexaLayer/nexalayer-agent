@@ -4054,6 +4054,7 @@ Agent Layer 对代理后端 API 的调用映射：
 | `POST /v1/account/register` | `POST /api/open/app/user/v2`（兼容回退 `user/create/v2`） | 创建后端用户 |
 | `POST /v1/auth/token` | `POST /api/auth/login` | 获取后端 Token |
 | `GET /v1/billing/balance` | `GET /api/open/app/user/balance/current` | 查询余额 |
+| `POST /v1/billing/recharge/usdt` | USDT (TRC20) | 独立充值单 |
 | `POST /v1/billing/recharge` | Waffo Pancake checkout | 创建充值单 |
 | `GET /v1/billing/recharge/:id/status` | 计费库查询（旧订单走原通道） | 充值状态 |
 | `GET /v1/products` | `POST /api/open/app/product/query-standard/v2` | 动态/静态标准产品列表 |

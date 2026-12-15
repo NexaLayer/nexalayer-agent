@@ -75,6 +75,7 @@ export async function startCheckout(
       .$queryRaw`SELECT nl_pay.reserve(${ref},${c.mode},${agent}::int,${uid}::int,${usd}::numeric,${cny}::numeric,${session.sessionId})`;
     return {
       order_id: ref,
+      source: 'waffo',
       amount_usd: usd,
       checkout_url: url.href,
       currency: 'USD',
@@ -98,6 +99,7 @@ export async function checkoutStatus(agent: number, uid: number, ref: string) {
     if (order)
       return {
         order_id: ref,
+        source: 'waffo',
         status: order.status,
         amount_usd: Number(order.amount_usd),
         currency: 'USD',
@@ -214,6 +216,8 @@ export async function pancakeRoutes(app: FastifyInstance) {
       const log = { event: n.kind, order: n.ref, result: row.result };
       if (n.kind.startsWith('refund.') && row.result === 'recorded')
         req.log.warn(log, 'Review card refund');
+      else if (n.kind === 'checkout.expired')
+        req.log.warn(log, 'Card checkout expired without payment');
       else req.log.info(log, 'Card notification');
       return reply.code(200).send({ ok: true });
     } catch {

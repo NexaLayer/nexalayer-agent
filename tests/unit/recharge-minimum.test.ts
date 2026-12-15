@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createUsdtRecharge } from '../../src/modules/billing/billing.service';
+import { createUsdtRecharge, getTransactions } from '../../src/modules/billing/billing.service';
 
 const mocks = vi.hoisted(() => ({
+  getTransactions: vi.fn(),
   getUsdtRate: vi.fn(),
   createUsdtRechargeOrder: vi.fn(),
 }));
@@ -10,6 +11,7 @@ vi.mock('../../src/app', () => ({
   prisma: {
     agentApp: {
       findUnique: vi.fn().mockResolvedValue({
+        backendUserId: 3,
         backendUsername: 'test',
         backendPasswordEnc: 'encrypted',
       }),
@@ -26,22 +28,33 @@ vi.mock('../../src/gateway/backend-client', () => ({
 describe('USDT recharge minimum', () => {
   afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
-    vi.stubEnv('NL_USDT_BACKUP_ENABLED','true');
     mocks.getUsdtRate.mockResolvedValue({ effective_rate: 6.6354 });
     mocks.createUsdtRechargeOrder.mockResolvedValue({ order_id: 'test-order' });
   });
 
-  it('does not create invoices without explicit enablement', async () => {
-    vi.stubEnv('NL_USDT_BACKUP_ENABLED', undefined);
-    await expect(createUsdtRecharge(42,10)).rejects.toThrow('unavailable');
-    expect(mocks.createUsdtRechargeOrder).not.toHaveBeenCalled();
-  });
   it.each([
     [10, 66.36],
     [20, 132.71],
   ])('converts $%i without going below the minimum', async (usd, cny) => {
-    await createUsdtRecharge(42, usd);
+    expect((await createUsdtRecharge(42, usd)).source).toBe('usdt');
 
     expect(mocks.createUsdtRechargeOrder).toHaveBeenCalledExactlyOnceWith('test-token', cny);
   });
+});
+
+vi.mock('../../src/modules/billing/pancake', () => ({
+  checkoutAmounts: async () => new Map([['NL' + 'a'.repeat(30), 12.34]]),
+}));
+
+it('separates funding sources without relabeling admin adjustments', async () => {
+  mocks.getUsdtRate.mockResolvedValue({ effective_rate: 7 });
+  mocks.getTransactions.mockResolvedValue({ total: 3, items: [
+    { type: 'cash_recharge', order_no: 'NL' + 'a'.repeat(30), amount: 80, balance: 80 },
+    { type: 'cash_recharge', order_no: 'USDT20261215154000ABCDEF01', amount: 70, balance: 150 },
+    { type: 'cash_recharge', remark: 'Manual', amount: 7, balance: 157 },
+  ] });
+  const { items } = await getTransactions(42, 1, 50);
+  expect(items.map(t => [t.source, t.amount_usd])).toEqual([
+    ['waffo', 12.34], ['usdt', 10], ['backend', 1],
+  ]);
 });

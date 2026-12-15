@@ -296,6 +296,33 @@ paths:
                 $ref: "#/components/schemas/RechargeResponse"
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /billing/recharge/usdt:
+    post:
+      summary: Create an independent USDT (TRC20) transfer order.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              anyOf:
+                - required: [amount]
+                - required: [amount_usd]
+              properties:
+                amount: { type: number, minimum: 10 }
+                amount_usd: { type: number, minimum: 10 }
+                currency: { type: string, enum: [USD], default: USD }
+      responses:
+        "201":
+          description: Recharge order created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsdtRechargeResponse"
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /billing/recharge/{order_id}/status:
     get:
       summary: Check an owned top-up. Closing checkout does not confirm payment.
@@ -303,10 +330,10 @@ paths:
         - { name: order_id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Card orders return pending, paid, expired or refund_review. Legacy orders retain their original status format.
+          description: Card orders return pending, paid, expired or refund_review. USDT orders retain their original status format.
   /billing/transactions:
     get:
-      summary: List billing transactions.
+      summary: List billing transactions. Top-up source is waffo or usdt.
       responses:
         "200":
           description: Transaction list.
@@ -704,10 +731,24 @@ components:
           properties:
             order_id: { type: string }
             amount_usd: { type: number }
+            source: { type: string, enum: [waffo] }
             checkout_url: { type: string, format: uri }
             expires_at: { type: string, format: date-time }
             currency: { type: string, enum: [USD] }
             status: { type: string }
+    UsdtRechargeResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        data:
+          type: object
+          properties:
+            source: { type: string, enum: [usdt] }
+            order_id: { type: string }
+            amount_usd: { type: number }
+            amount_usdt: { type: number }
+            wallet_address: { type: string }
+            network: { type: string }
     RequestApiKeyResponse:
       type: object
       properties:

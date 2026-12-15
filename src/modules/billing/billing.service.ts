@@ -132,9 +132,6 @@ export async function createUsdtRecharge(
   agentId: number,
   amountUsd: number
 ) {
-  if (process.env.NL_USDT_BACKUP_ENABLED !== 'true') {
-    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Backup payment channel unavailable');
-  }
   if (amountUsd < DEFAULT_MIN_RECHARGE_USD) {
     throw new AppError(
       ERROR_CODES.INVALID_REQUEST,
@@ -169,6 +166,7 @@ export async function createUsdtRecharge(
       resourceType: 'billing',
       details: {
         order_id: order.order_id,
+    source: 'usdt',
         amount_usd: amountUsd,
         amount_cny: amountCny,
         currency: 'USDT',
@@ -180,6 +178,7 @@ export async function createUsdtRecharge(
 
   return {
     order_id: order.order_id,
+    source: 'usdt',
     amount_usd: amountUsd,
     amount_usdt: order.amount_usdt,
     amount: amountUsd,
@@ -227,6 +226,7 @@ export async function checkRechargeStatus(
   const exchangeRate = Number(order.usdt_rate ?? 0);
   return {
     order_id: order.order_id,
+    source: 'usdt',
     amount_usd:
       exchangeRate > 0
         ? roundUsd(amountCny / exchangeRate)
@@ -281,7 +281,9 @@ export async function getTransactions(
         amount_usd: amountUsd,
         balance: dollars(toNumber(balance),exchangeRate),
         currency: 'USD',
-        source: 'backend',
+        source: originalUsd !== undefined ? 'waffo' :
+          item.type === 'cash_recharge' && /^USDT[0-9]{14}[A-F0-9]{8}$/.test(String(item.order_no))
+            ? 'usdt' : 'backend',
         exchange_rate: exchangeRate,
         exchange_rate_pair: 'USDT/CNY',
       };
