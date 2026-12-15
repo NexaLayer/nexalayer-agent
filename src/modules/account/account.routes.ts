@@ -3,6 +3,7 @@ import {
   handleRegister,
   handleGetInfo,
   handleRequestApiKey,
+  handleTrialPreview,
   handleRequestEmailLoginCode,
   handleVerifyEmailLoginCode,
   handleRegenerateApiKey,
@@ -18,6 +19,12 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 export async function accountRoutes(
   app: FastifyInstance
 ): Promise<void> {
+  app.post('/trial-preview', {
+    bodyLimit: 1024,
+    config: {
+      rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: request => request.ip },
+    },
+  }, handleTrialPreview);
   app.post('/request-api-key', handleRequestApiKey);
   app.post('/register', handleRegister);
   app.post('/login/email/request-code', handleRequestEmailLoginCode);

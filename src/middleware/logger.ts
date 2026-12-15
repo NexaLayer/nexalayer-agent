@@ -52,6 +52,7 @@ export function registerLogger(
 }
 
 function shouldSkipLog(request: FastifyRequest): boolean {
+  if (request.routeOptions.url === '/v1/account/trial-preview') return true;
   const skipPaths = ['/v1/health', '/favicon.ico'];
   return skipPaths.some((p) =>
     request.url.startsWith(p)

@@ -8,6 +8,7 @@ const SAFE_TRIAL_REASONS = new Set([
   'Trial session limit reached for the past 24 hours.',
   'Please wait before creating another trial session.',
   'Trial access is paused. Contact support for review.',
+  'Trial credit has expired.',
 ]);
 
 function safeFieldPath(path: unknown): string {
@@ -106,6 +107,12 @@ export function safeActivityParameters(value: unknown) {
   const data: Record<string, string | number> = {};
   if (input.session_type === 'static' || input.session_type === 'dynamic') data.session_type = input.session_type;
   if (input.status === 'active' || input.status === 'error') data.status = input.status;
+  if (input.provisioning_mode === 'purchase' || input.provisioning_mode === 'existing') {
+    data.provisioning_mode = input.provisioning_mode;
+  }
+  if (typeof input.quantity === 'number' && Number.isFinite(input.quantity) && input.quantity > 0) {
+    data.quantity = input.quantity;
+  }
   if (typeof input.duration === 'number' && Number.isSafeInteger(input.duration) && input.duration > 0) {
     data.duration = input.duration;
   }

@@ -88,6 +88,70 @@
         }
       }
     },
+    "/account/trial-preview": {
+      "post": {
+        "summary": "Check whether a signup should show a no-trial notice.",
+        "description": "Send only the email domain. Registration and top-ups remain available. A false result does not guarantee trial credit.",
+        "security": [
+
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "example": "example.org"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview only. No account is created and no email is sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "trial_unavailable"
+                      ],
+                      "properties": {
+                        "trial_unavailable": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
     "/account/request-api-key": {
       "post": {
         "summary": "Request an API Key by email.",
@@ -130,7 +194,7 @@
         },
         "responses": {
           "200": {
-            "description": "API Key email accepted.",
+            "description": "Check backend_ready before creating a session. The first signup includes trial.granted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -138,6 +202,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         }
       }
@@ -367,7 +434,7 @@
         },
         "responses": {
           "202": {
-            "description": "Session creation accepted. Poll GET /sessions/{session_id}.",
+            "description": "Poll GET /sessions/{session_id} only while creating. Stop on error and check health.last_error_type. HTTP 402 on creation has no session to poll.",
             "content": {
               "application/json": {
                 "schema": {
@@ -557,6 +624,9 @@
         "responses": {
           "200": {
             "description": "Session usage."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1358,7 +1428,9 @@
         "name": "session_id",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
         }
       },
       "IdempotencyKey": {
@@ -1856,6 +1928,7 @@
               },
               "trial": {
                 "type": "object",
+                "description": "Returned on first signup only. An amount of zero means no trial credit was issued. Top-ups are still available.",
                 "properties": {
                   "granted": {
                     "type": "boolean"
@@ -1889,6 +1962,9 @@
                 "type": "string"
               },
               "api_secret": {
+                "type": "string"
+              },
+              "message": {
                 "type": "string"
               },
               "backend_ready": {

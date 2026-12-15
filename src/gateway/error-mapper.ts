@@ -13,6 +13,10 @@ export function mapBackendError(
   statusCode: number,
   message: string
 ): AppError {
+  // A reseller funding failure cannot be resolved by the customer.
+  if (/代理商余额不足|insufficient (?:agent|reseller) balance|(?:agent|reseller) balance (?:is )?insufficient/i.test(message)) {
+    return new AppError(ERROR_CODES.BACKEND_ERROR, 'Provisioning is temporarily unavailable.');
+  }
   if (statusCode < 500 && /余额不足|insufficient (?:user )?balance/i.test(message)) {
     return new AppError(
       ERROR_CODES.INSUFFICIENT_BALANCE,

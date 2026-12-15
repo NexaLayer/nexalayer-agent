@@ -7,9 +7,11 @@ import { newRequestId } from '../../src/utils/response';
 
 const findMany = vi.fn();
 const groupBy = vi.fn();
+const clusters = vi.fn().mockResolvedValue([]);
 
 vi.mock('../../src/app', () => ({
   prisma: {
+    $queryRaw: clusters,
     agentApp: { findMany },
     agentApiLog: { groupBy, create: vi.fn() },
   },
@@ -112,6 +114,10 @@ describe('listCustomerActivity', () => {
         id: 196,
         name: 'nxtest',
         backendUsername: 'ag_0xnn24hu196',
+        backendUserId: 11,
+        trialClaims: [{ claimedAmountUsd: 1 }],
+        wallet: { trialExpiresAt: new Date(0) },
+        _count: { sessions: 2 },
         createdAt,
         apiLogs: [
           {
@@ -144,9 +150,42 @@ describe('listCustomerActivity', () => {
       username: 'ag_0xnn24hu196',
       client_name: 'nxtest',
       failed: 1,
+      backend_ready: true,
+      signup_trial_decision: 'granted',
+      trial_expired_now: true,
+      active_or_creating_now: 2,
     });
     expect(report.customers[0].operations[0].reason).toBe(
       'Validation failed: session_type (missing), product_no (missing).'
     );
+  });
+
+  it('separates requests from provisioning and only exports safe trial decisions and group IDs', async () => {
+    const createdAt = new Date('2026-12-13T05:30:00Z');
+    const sample = {
+      id: 205, createdAt, name: 'client', backendUsername: null, backendUserId: null,
+      metadata: { trial_decision: 'missing_installation', error: 'private detail' },
+      trialClaims: [], wallet: null, _count: { sessions: 0 }, apiLogs: [], sessions: [],
+    };
+    findMany.mockResolvedValueOnce([sample]).mockResolvedValueOnce([
+      { ...sample, metadata: { trial_decision: 'private detail' } },
+    ]);
+    groupBy.mockResolvedValueOnce([
+      { agentId: 205, method: 'POST', statusCode: 202, _count: { _all: 1 } },
+      { agentId: 205, method: 'EVENT', statusCode: 402, _count: { _all: 1 } },
+    ]).mockResolvedValueOnce([]);
+    clusters.mockResolvedValueOnce([{ agent_ids: [101, 104, 205], first_at: createdAt, last_at: createdAt }]);
+    const { listCustomerActivity } = await import('../../src/modules/support/customer-activity');
+    const range = { from: '2026-12-12T00:00:00Z', to: '2026-12-14T00:00:00Z' };
+    const first = await listCustomerActivity(range);
+    expect(first.read_clusters?.[0].agent_ids).toEqual([101, 104, 205]);
+    expect(first.customers[0]).toMatchObject({ signup_trial_decision: 'missing_installation',
+      backend_ready: false, http_requests: 1, http_failures: 0, provisioning_failures: 1,
+      provisioning_events: 1, accepted: 1, failed: 1 });
+    const second = await listCustomerActivity({ ...range, after: 204 });
+    expect(second.read_clusters).toBeUndefined();
+    expect(second.customers[0].signup_trial_decision).toBeNull();
+    expect(clusters).toHaveBeenCalledOnce();
+    expect(JSON.stringify([first, second])).not.toContain('private detail');
   });
 });

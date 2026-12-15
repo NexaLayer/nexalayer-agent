@@ -1,5 +1,21 @@
 import { it, expect } from 'vitest';
-import { blockedDomain, confirmedPayment, grantBlock, trialLimitReason } from '../../src/modules/account/trial-policy';
+import { blockedDomain, confirmedPayment, grantBlock, trialCreditExpired, trialLimitReason } from '../../src/modules/account/trial-policy';
+import { mapBackendError } from '../../src/gateway/error-mapper';
+import { activityReason } from '../../src/modules/support/activity-reason';
+
+it('handles the exact expiry boundary and preserves the public reason', () => {
+  expect(trialCreditExpired(new Date(10), new Date(9))).toBe(false);
+  expect(trialCreditExpired(new Date(10), new Date(10))).toBe(true);
+  expect(trialCreditExpired(null)).toBe(false);
+  expect(activityReason('TRIAL_NOT_ELIGIBLE', undefined, 'Trial credit has expired.')).toBe('Trial credit has expired.');
+});
+
+it('does not tell the customer to pay for an upstream funding error', () => {
+  expect(mapBackendError(422, '用户余额不足').code).toBe('INSUFFICIENT_BALANCE');
+  const err = mapBackendError(422, '一级代理商余额不足，需要 100元');
+  expect(err.code).toBe('BACKEND_ERROR');
+  expect(err.message).not.toContain('代理商');
+});
 
 it('matches domain boundaries', () => {
   const blocked = new Set(['euploading.com']);

@@ -30,7 +30,7 @@ describe('public API and MCP contracts', () => {
     expect(accountInfo).not.toContain('api_key: agent.apiKey');
     expect(session).toContain('assertPriceMatches(price, match.price)');
     expect(session).toContain('refundUserBalance');
-    expect(session).toContain('estimatedChargeUsd: refundedCny > 0 ? 0 : undefined');
+    expect(session).toContain('estimatedChargeUsd: rejectedBeforeOrder || refundedCny > 0 ? 0 : undefined');
     expect(session).toContain('includeCredentials = false');
   });
 

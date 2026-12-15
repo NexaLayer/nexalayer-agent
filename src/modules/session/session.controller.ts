@@ -3,6 +3,7 @@ import { z } from 'zod/v3';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import {
   createSessionSchema,
+  usageParamsSchema,
   rotateSessionSchema,
   renewSessionSchema,
   listSessionsSchema,
@@ -106,10 +107,16 @@ export async function handleUsage(
   reply: FastifyReply
 ): Promise<void> {
   const ctx = getCtx(request);
+  const params = usageParamsSchema.safeParse(request.params);
+  if (!params.success) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST,
+      'session_id is required. Use an ID returned by GET /v1/sessions.',
+      { issues: params.error.issues });
+  }
   const query = usageQuerySchema.parse(request.query);
   const result = await sessionService.getSessionUsage(
     ctx.agentId,
-    request.params.session_id,
+    params.data.session_id,
     { taskId: query.task_id, sessionOnly: query.scope === 'session' }
   );
   sendSuccess(reply, result, 200, request.startTime);

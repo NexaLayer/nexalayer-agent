@@ -1,3 +1,9 @@
+// Expiry applies to unused promotional credit. It does not revoke a resource
+// that was already purchased or change the duration of that resource.
+export function trialCreditExpired(expiresAt?: Date | null, now = new Date()) {
+  return expiresAt != null && expiresAt.getTime() <= now.getTime();
+}
+
 export function blockedDomain(domain: string, blocked: Set<string>) {
   const labels = domain.toLowerCase().replace(/\.+$/, '').split('.');
   return labels.some((_, i) => blocked.has(labels.slice(i).join('.')));
