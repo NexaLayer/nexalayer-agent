@@ -4,7 +4,8 @@ import { readUsageAttribution } from './usage-attribution';
 import { exitObservationEnabled, formatExitObservation, type ExitState } from './exit-observation';
 import { prisma } from '../../app';
 import { mapBackendError } from '../../gateway/error-mapper';
-import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
+import { PUBLIC_DYNAMIC_2_PRODUCT_NO, toPublicDynamicProductNo } from '../../gateway/dynamic-product';
+import { getCatalogEntry } from '../support/error-catalog';
 import { recordProvisioningOutcome, provisioningFailure } from '../support/customer-activity';
 import { AppError } from '../../utils/response';
 import {
@@ -145,9 +146,22 @@ export async function createSession(
         ? await lookupProductInfo(
             userToken,
             input.product_no,
-            input.session_type
+            input.session_type,
+            { checkPrice: false }
           )
         : undefined;
+    if (product && toPublicDynamicProductNo(product.backendProductNo) === PUBLIC_DYNAMIC_2_PRODUCT_NO) {
+      const state = await backend.checkDynamic2Attachment(userToken, agent.backendUserId);
+      if (state !== 'check_on_extract') {
+        throw new AppError(
+          ERROR_CODES.EXISTING_RESOURCE_UNAVAILABLE,
+          state === 'not_opened'
+            ? 'No existing dynamic resource is set up for this product. No session or order was created. Check your balance and obtain owner approval before using purchase mode with a new Idempotency-Key.'
+            : 'The existing dynamic resource is disabled. No session or order was created. Contact support for a review.',
+          { reason: state, provisioning_mode: 'existing', product_no: PUBLIC_DYNAMIC_2_PRODUCT_NO }
+        );
+      }
+    }
     const session = await createBudgetedSession(agentId, 0, {
         sessionId,
         agentId,
@@ -339,6 +353,16 @@ async function provisionExistingSessionAsync(
         validTime: dynamicValidTimeMinutes(input),
         countryCode: input.country_code,
         cityCode: input.city_code,
+      }).catch((error: unknown) => {
+        // Availability can change after admission. Keep these business
+        // rejections scoped to attachment, never to post-purchase extraction.
+        if (toPublicDynamicProductNo(product.backendProductNo) === PUBLIC_DYNAMIC_2_PRODUCT_NO &&
+            error instanceof AppError && error.code === ERROR_CODES.BACKEND_ERROR &&
+            (error.message === '请先开通动态IP池2' || error.message === '动态IP池2流量已用尽')) {
+          const code = ERROR_CODES.EXISTING_RESOURCE_UNAVAILABLE;
+          throw new AppError(code, getCatalogEntry(code).description);
+        }
+        throw error;
       });
       proxy = extractProxyInfo(result);
     } else {
@@ -398,7 +422,7 @@ async function provisionExistingSessionAsync(
   } catch (err) {
     console.error(
       `[provision-existing] session #${sessionDbId} failed:`,
-      (err as Error).message
+      err instanceof AppError ? err.code : ERROR_CODES.BACKEND_ERROR
     );
     const failure = provisioningFailure(err);
     const failed = await prisma.agentSession.update({
@@ -1438,6 +1462,16 @@ function formatSession(
       consecutive_failures:
         session.consecutiveFailures,
       last_error_type: session.lastErrorType,
+      ...(session.lastErrorType === ERROR_CODES.EXISTING_RESOURCE_UNAVAILABLE ? {
+        message: getCatalogEntry(ERROR_CODES.EXISTING_RESOURCE_UNAVAILABLE).description,
+        retryable: false,
+        suggested_action: 'fix_request',
+        next_steps: getCatalogEntry(ERROR_CODES.EXISTING_RESOURCE_UNAVAILABLE).agent_steps,
+      } : {}),
+      ...(session.lastErrorType === 'PROVISIONING_INCOMPLETE' && session.status === SESSION_STATUS.ERROR ? {
+        message: 'This session never finished opening. The review found no order or charge. Stop polling this session.',
+        retryable: false,
+      } : {}),
       ...(session.lastErrorType === ERROR_CODES.INSUFFICIENT_BALANCE ? {
         message: INSUFFICIENT_BALANCE_MESSAGE,
         billing_url: CONSOLE_BILLING_URL,

@@ -159,6 +159,16 @@ until the owner raises the cap or tops up, then retry with a new Idempotency-Key
 
 ## Support (machine-readable)
 
+Check `GET /v1/account/info` before creating your first session. Resending
+a key leaves trial eligibility unchanged. If you need a trial review, submit
+a ticket with `category: "usage_question"` and a short `summary`.
+
+For Dynamic Proxy Pool 2, `provisioning_mode: "existing"` requires a usable
+resource on the same account. HTTP 409 `EXISTING_RESOURCE_UNAVAILABLE`
+means there is no session to poll and no charge. Stop and check the account
+and product. Contact support if you expected access. Only place a new
+purchase with the owner's approval and a new Idempotency-Key.
+
 API errors use an additive envelope: `code`, `message`, and `details` are
 unchanged, plus `retryable`, `retry_after`, `suggested_action`,
 `side_effects`, `doc_url`, `known_issue_id`, `request_id`, and a `support`

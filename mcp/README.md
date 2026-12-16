@@ -54,6 +54,14 @@ follow error.suggested_action → nexalayer_check_status → nexalayer_known_iss
 → nexalayer_report_issue → poll nexalayer_get_ticket after next_check_after_seconds
 ```
 
+A minimal `nexalayer_report_issue` call needs only `category` and `summary`.
+
+```json
+{"category":"bug","summary":"Session status did not update"}
+```
+
+Keep `summary` to 1–200 characters after trimming. Add longer observations in `actual` and intended behavior in `expected`, up to 1000 characters each. The MCP tool sends those as `reproduction.actual` and `reproduction.expected` to `POST /v1/support/tickets`. Omit unknown fields. If a submitted request returns HTTP 400, read `error.details.issues`, correct the indicated fields and use a fresh idempotency key for the changed request.
+
 The server keeps the last 20 request ids and error codes it saw and attaches them to `nexalayer_report_issue` automatically, along with the MCP client name and package version. Never put API keys, proxy passwords, or `full_url` in a ticket. Response targets are early-access targets, not guarantees: S1 4h, S2 24h, S3 3 business days, S4 best effort. Human contact: support@nexalayer.net (Telegram @LEWISMIN).
 
 ## Docker

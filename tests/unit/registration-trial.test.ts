@@ -85,6 +85,21 @@ describe('account trial status', () => {
     expect(await getAgentInfo(1)).toMatchObject({ backend_ready: false, available_balance: null, trial: {status:'pending'} });
     expect(getBalance).not.toHaveBeenCalled();
   });
+  it('explains missing installation only for the authenticated owner without exposing other trial rules', async () => {
+    for (const reason of ['missing_installation', 'network_or_device_limit', 'disposable']) {
+      db.agentApp.findUnique.mockResolvedValueOnce({ ...agent, metadata: { trial_decision: reason } });
+      vi.mocked(getBalance).mockResolvedValueOnce({ available_balance: 0 } as Awaited<ReturnType<typeof getBalance>>);
+      const info = await getAgentInfo(1);
+      expect(info.trial.status).toBe('not_granted');
+      if (reason === 'missing_installation') {
+        expect(info.trial.message).toContain('installation ID');
+        expect(info.trial.review_endpoint).toBe('/v1/support/tickets');
+      } else {
+        expect(info.trial.message).toBeUndefined();
+      }
+      expect(JSON.stringify(info)).not.toContain(reason);
+    }
+  });
 });
 
 describe('trial preview without an account or installation ID', () => {
@@ -155,6 +170,7 @@ describe('signup and API key delivery', () => {
       backend_ready: true, trial: { granted: false, amount_usd: 0 },
       message: expect.stringContaining('No trial credit'),
     });
+    expect(res.json().data.message.includes('installation ID')).toBe(reason === 'missing_installation');
     expect(db.agentApp.create.mock.calls[0][0].data).toMatchObject({
       isTrial: false, trialBalance: 0, metadata: { trial_decision: reason },
     });
@@ -186,6 +202,19 @@ describe('signup and API key delivery', () => {
     expect(mail).not.toHaveBeenCalled();
   });
 
+  it('explains cooldown without leaking trial decisions or sending another key', async () => {
+    db.agentEmailIdentity.findUnique.mockResolvedValueOnce({
+      lastSentAt: new Date(), agent: { id: 1, metadata: { trial_decision: 'missing_installation' } },
+    });
+    const res = await register('returning@example.org');
+    expect(res.json().data.status).toBe('email_recently_sent');
+    expect(res.json().data.message).toContain('GET /v1/account/info');
+    expect(res.body).not.toContain('installation');
+    expect(res.json().data.trial).toBeUndefined();
+    expect(mail).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
   it('does not reinterpret an existing account on resend under a blocked domain', async () => {
     db.agentEmailIdentity.findUnique.mockResolvedValueOnce({
       agent: { id: 1, status: 'active', apiKey: 'test-key', backendUserId: 42,
@@ -193,6 +222,7 @@ describe('signup and API key delivery', () => {
     });
     const res = await register('returning@euploading.com');
     expect(res.json().data.message).not.toContain('No trial credit');
+    expect(res.json().data.message).toContain('does not change trial eligibility');
     expect(res.json().data.trial).toBeUndefined();
     expect(db.$transaction).not.toHaveBeenCalled();
     for (const body of emailBodies()) expect(body).not.toContain('No trial credit');

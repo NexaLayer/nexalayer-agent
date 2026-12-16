@@ -7,6 +7,7 @@ import {
   getSessionApiPath,
   rotateSessionApiPath,
 } from './session-request.js';
+import { reportIssueSchema, ticketHelp } from './ticket.js';
 import {
   buildTicketBody,
   NexaLayerApiError,
@@ -221,26 +222,25 @@ server.tool('nexalayer_known_issues', 'List known issues with machine-runnable w
   return result(await api('GET', `/public/known-issues?${query}`, undefined, undefined, { auth: false }));
 });
 
-server.tool('nexalayer_report_issue', 'File a support ticket with NexaLayer. Use only after following the error\'s suggested_action and checking nexalayer_check_status and nexalayer_known_issues. Recent request_ids and error codes seen by this MCP server are attached automatically, so you do not need to copy them. The server assigns severity (S1 outage or wrong billing, S2 broken with no workaround, S3 bug with a workaround, S4 question or feature request). Returns ticket_id and next_check_after_seconds; poll with nexalayer_get_ticket. Never include API keys, proxy passwords, or full_url: they are redacted and the ticket is escalated as a security issue. No charge.', {
-  category: z.enum(['usage_question', 'bug', 'outage', 'billing', 'refund_request', 'feature_request', 'sales_pricing', 'abuse_report', 'security']),
-  summary: z.string().min(1).max(200),
-  severity_claimed: z.enum(['S1', 'S2', 'S3', 'S4']).optional(),
-  session_id: z.string().max(50).optional(),
-  error_codes: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).max(10).optional(),
-  request_ids: z.array(z.string().regex(/^req_[A-Za-z0-9]+$/)).max(20).optional(),
-  known_issue_id: z.string().max(40).optional(),
-  tool: z.string().max(200).optional().describe('The NexaLayer tool that failed, e.g. nexalayer_terminate_session'),
-  expected: z.string().max(1000).optional(),
-  actual: z.string().max(1000).optional(),
-  desired_outcome: z.enum(['fix', 'workaround', 'refund_review', 'explanation', 'feature']).optional(),
-  idempotency_key: z.string().min(1).max(64).optional().describe('Reuse the same key when retrying so only one ticket is filed'),
-}, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async (args) => {
-  const clientInfo = server.server.getClientVersion();
-  const body = buildTicketBody(args, ring, {
-    version: MCP_VERSION,
-    mcpClient: clientInfo ? `${clientInfo.name}@${clientInfo.version}` : undefined,
-  });
-  return result(await api('POST', '/support/tickets', body, args.idempotency_key));
+server.registerTool('nexalayer_report_issue', {
+  description: 'File a support ticket at no charge after following suggested_action and checking nexalayer_check_status and nexalayer_known_issues. ' +
+    ticketHelp + ' Recent request IDs and error codes are attached automatically. Never include API keys, proxy passwords or full_url. The server assigns severity. Poll nexalayer_get_ticket with ticket_id after next_check_after_seconds.',
+  inputSchema: reportIssueSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, async (args) => {
+  try {
+    const clientInfo = server.server.getClientVersion();
+    const body = buildTicketBody(args, ring, {
+      version: MCP_VERSION,
+      mcpClient: clientInfo ? `${clientInfo.name}@${clientInfo.version}` : undefined,
+    });
+    if (Buffer.byteLength(JSON.stringify(body)) > 32 * 1024) {
+      return toolErrorResult(new Error('The ticket exceeds 32 KiB. Shorten the request_ids list or remove optional details. ' + ticketHelp));
+    }
+    return result(await api('POST', '/support/tickets', body, args.idempotency_key));
+  } catch (err) {
+    return toolErrorResult(err);
+  }
 });
 
 server.tool('nexalayer_get_ticket', 'Read a NexaLayer support ticket: status (received, triaged, needs_info, in_progress, awaiting_approval, workaround_available, resolved, closed), severity, events, matched known issue with workaround steps, and resolution. Poll no sooner than next_check_after_seconds. No charge.', {

@@ -15,6 +15,7 @@ import {
 } from './types';
 import {
   dynamicProductName,
+  PUBLIC_DYNAMIC_2_PRODUCT_NO,
   toBackendDynamicProductNo,
   toPublicDynamicProductNo,
 } from './dynamic-product';
@@ -131,13 +132,14 @@ function normalizeBackendUser(
 async function fetchJson<T>(
   path: string,
   options: RequestInit = {},
-  acceptPending = false
+  acceptPending = false,
+  timeoutMs = REQUEST_TIMEOUT
 ): Promise<T> {
   const url = `${env.BACKEND_BASE_URL}${path}`;
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
-    REQUEST_TIMEOUT
+    timeoutMs
   );
 
   try {
@@ -395,6 +397,28 @@ export async function getBalance(
     headers: { Authorization: `Bearer ${userToken}` },
   });
   return res.data.balance;
+}
+
+/** Read the user's resource list only. Extraction rebalances pooled quotas,
+ * so paused rows and cached byte limits cannot establish exhaustion. */
+export async function checkDynamic2Attachment(
+  userToken: string,
+  userId: number
+): Promise<'not_opened' | 'disabled' | 'check_on_extract'> {
+  const result = await fetchJson<BackendResponse<unknown>>(
+    '/api/business/dynamic-accounts',
+    { headers: { Authorization: `Bearer ${userToken}` } },
+    false, Math.min(REQUEST_TIMEOUT, 3000)
+  ).catch(() => null);
+  // The existing, authenticated extraction is authoritative when this
+  // optional lookup is unavailable. Never interpret an error as an empty list.
+  if (result?.code !== 0 || !Array.isArray(result.data)) return 'check_on_extract';
+  if (!result.data.length) return 'not_opened';
+  if (result.data.every(row => row?.userId === userId &&
+      row?.productNo === PUBLIC_DYNAMIC_2_PRODUCT_NO && row?.status === 'disabled')) {
+    return 'disabled';
+  }
+  return 'check_on_extract';
 }
 
 export async function getDynamicResourceUsage(

@@ -111,7 +111,7 @@ export function buildTicketBody(
   const requestIds = [...new Set([...(args.request_ids ?? []), ...failures.map((f) => f.request_id)])].slice(0, 20);
   const errorCodes = [...new Set([
     ...(args.error_codes ?? []),
-    ...failures.map((f) => f.error_code).filter((c): c is string => Boolean(c)),
+    ...failures.map((f) => f.error_code).filter((c): c is string => typeof c === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(c)),
   ])].slice(0, 10);
   const reproduction = args.tool || args.expected || args.actual
     ? {

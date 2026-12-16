@@ -65,7 +65,7 @@ paths:
           name: X-Client-Installation-Id
           required: false
           schema: { type: string, format: uuid }
-          description: Stable first-party installation identifier used only for trial abuse prevention.
+          description: Use the stable ID of this installation on the first signup for trial consideration. Omitting it allows registration without trial credit. Resending a key does not change eligibility.
       requestBody:
         required: true
         content:
@@ -78,7 +78,7 @@ paths:
                 referral_code: { type: string }
       responses:
         "200":
-          description: Check backend_ready before creating a session. The first signup includes trial.granted.
+          description: Check backend_ready before creating a session. The first signup includes trial.granted. Read GET /v1/account/info for current trial status and support guidance.
           content:
             application/json:
               schema:
@@ -121,6 +121,12 @@ paths:
                     type: object
                     properties:
                       api_key_prefix: { type: string, example: nx_abcd…wxyz }
+                      trial:
+                        type: object
+                        properties:
+                          status: { type: string, enum: [pending, paused, not_granted, expired, exhausted, available] }
+                          message: { type: string }
+                          review_endpoint: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /account/budget:
     get:
@@ -657,6 +663,7 @@ components:
             - PRODUCT_NOT_FOUND
             - PRODUCT_OUT_OF_STOCK
             - SESSION_NOT_FOUND
+            - EXISTING_RESOURCE_UNAVAILABLE
             - SESSION_EXPIRED
             - SESSION_LIMIT_REACHED
             - BACKEND_ERROR
@@ -825,7 +832,7 @@ components:
           type: string
           enum: [purchase, existing]
           default: purchase
-          description: Use existing for a resource already configured on the backend account; no NexaLayer purchase or charge is made.
+          description: Use existing only for a resource already available to this account. A synchronous 409 EXISTING_RESOURCE_UNAVAILABLE creates no session, order or charge. Check access before retrying. A separate purchase requires owner approval.
         resource_id:
           type: string
           description: Optional existing static order number. If omitted, NexaLayer selects a usable static resource on the account.
@@ -1011,7 +1018,7 @@ components:
             - abuse_report
             - security
         severity_claimed: { type: string, enum: [S1, S2, S3, S4] }
-        summary: { type: string, maxLength: 200 }
+        summary: { type: string, minLength: 1, maxLength: 200, description: "Use a short summary. Put details in reproduction.actual and reproduction.expected." }
         request_ids: { type: array, maxItems: 20, items: { type: string, pattern: "^req_[A-Za-z0-9]+$" } }
         session_id: { type: string }
         error_codes: { type: array, maxItems: 10, items: { type: string, pattern: "^[A-Z][A-Z0-9_]*$" } }

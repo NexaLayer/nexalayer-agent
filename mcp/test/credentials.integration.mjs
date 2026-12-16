@@ -183,3 +183,61 @@ test('support tools: structured errors, auto-attached request ids, public status
     await once(server, 'close');
   }
 });
+
+test('report_issue validates locally, avoids input echoes, and accepts the boundary with long details', async () => {
+  const hits = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    hits.push(JSON.parse(Buffer.concat(chunks).toString()));
+    res.writeHead(201, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: true, data: { ticket_id: 'tkt_example' } }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const client = new Client({ name: 'ticket-test', version: '1.0.0' });
+  try {
+    await client.connect(new StdioClientTransport({
+      command: 'node', args: ['dist/index.js'], cwd: root, stderr: 'pipe',
+      env: { NEXALAYER_API_KEY: 'ak_fixture', NEXALAYER_BASE_URL: 'http://127.0.0.1:' + server.address().port },
+    }));
+    const name = 'nexalayer_report_issue';
+    const spec = (await client.listTools()).tools.find(tool => tool.name === name);
+    assert.equal(spec.inputSchema.properties.summary.maxLength, 200);
+    assert.equal(spec.inputSchema.additionalProperties, false);
+    const secret = 'ak_ticket_private_fixture';
+    const base = { category: 'bug', summary: 'Session status did not update' };
+    for (const [args, hint] of [
+      [{}, /category.*summary/],
+      [{ ...base, summary: '  ' }, /summary/],
+      [{ ...base, summary: 'x'.repeat(201) }, /200.*actual.*expected.*1000/],
+      [{ ...base, actual: 'x'.repeat(1001) }, /1000.*actual/],
+      [{ ...base, category: secret }, /category/],
+      [{ ...base, severity_claimed: secret }, /severity_claimed/],
+      [{ ...base, desired_outcome: secret }, /desired_outcome/],
+      [{ ...base, [secret]: secret }, /Remove extra fields/],
+      [{ ...base, error_codes: ['A'.repeat(65)] }, /error_codes/],
+      [{ ...base, idempotency_key: secret + '\ninvalid' }, /header/],
+      [{ ...base, request_ids: ['req_' + 'A'.repeat(32768)] }, /32 KiB/],
+    ]) {
+      const rejected = await client.callTool({ name, arguments: args });
+      assert.equal(rejected.isError, true);
+      assert.match(rejected.content[0].text, hint);
+      assert.equal(JSON.stringify(rejected).includes(secret), false);
+    }
+    assert.equal(hits.length, 0);
+    const accepted = await client.callTool({
+      name,
+      arguments: { ...base, summary: ' ' + 'x'.repeat(200) + ' ', actual: 'a'.repeat(1000), expected: 'ready' },
+    });
+    assert.notEqual(accepted.isError, true);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].summary.length, 200);
+    assert.deepEqual(hits[0].reproduction, { method: 'MCP', actual: 'a'.repeat(1000), expected: 'ready' });
+  } finally {
+    await client.close();
+    server.closeAllConnections?.();
+    server.close();
+    await once(server, 'close');
+  }
+});

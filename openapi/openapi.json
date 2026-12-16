@@ -167,7 +167,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Stable first-party installation identifier used only for trial abuse prevention."
+            "description": "Use the stable ID of this installation on the first signup for trial consideration. Omitting it allows registration without trial credit. Resending a key does not change eligibility."
           }
         ],
         "requestBody": {
@@ -194,7 +194,7 @@
         },
         "responses": {
           "200": {
-            "description": "Check backend_ready before creating a session. The first signup includes trial.granted.",
+            "description": "Check backend_ready before creating a session. The first signup includes trial.granted. Read GET /v1/account/info for current trial status and support guidance.",
             "content": {
               "application/json": {
                 "schema": {
@@ -270,6 +270,28 @@
                         "api_key_prefix": {
                           "type": "string",
                           "example": "nx_abcd…wxyz"
+                        },
+                        "trial": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "paused",
+                                "not_granted",
+                                "expired",
+                                "exhausted",
+                                "available"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "review_endpoint": {
+                              "type": "string"
+                            }
+                          }
                         }
                       }
                     }
@@ -1547,6 +1569,7 @@
               "PRODUCT_NOT_FOUND",
               "PRODUCT_OUT_OF_STOCK",
               "SESSION_NOT_FOUND",
+              "EXISTING_RESOURCE_UNAVAILABLE",
               "SESSION_EXPIRED",
               "SESSION_LIMIT_REACHED",
               "BACKEND_ERROR",
@@ -2001,7 +2024,7 @@
               "existing"
             ],
             "default": "purchase",
-            "description": "Use existing for a resource already configured on the backend account; no NexaLayer purchase or charge is made."
+            "description": "Use existing only for a resource already available to this account. A synchronous 409 EXISTING_RESOURCE_UNAVAILABLE creates no session, order or charge. Check access before retrying. A separate purchase requires owner approval."
           },
           "resource_id": {
             "type": "string",
@@ -2552,7 +2575,9 @@
           },
           "summary": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 200,
+            "minLength": 1,
+            "description": "Use a short summary. Put details in reproduction.actual and reproduction.expected."
           },
           "request_ids": {
             "type": "array",

@@ -35,6 +35,11 @@ import { maskApiKey } from '../../utils/api-key';
 const OPEN_AGENT_ID = 1474;
 const NO_TRIAL_MESSAGE =
   'Your account has been created. No trial credit was granted. You can top up your balance in the dashboard.';
+const MISSING_INSTALLATION_MESSAGE =
+  'No trial credit was granted because the first key request lacked an installation ID. ' +
+  'Resending the key does not reassess eligibility. For a review, file a support ticket with category usage_question.';
+const RESEND_TRIAL_NOTICE =
+  'Resending a key does not change trial eligibility. Check GET /v1/account/info with your key for the current trial status.';
 const API_KEY_EMAIL_RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 const LOGIN_CODE_TTL_MINUTES = 10;
 const LOGIN_CODE_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -340,7 +345,7 @@ async function resendExistingApiKey(input: {
         input.agent.backendPasswordEnc
     ),
     message:
-      'If the email address is valid, the API key has been sent.',
+      'If the email address is valid, the API key has been sent. ' + RESEND_TRIAL_NOTICE,
   };
 }
 
@@ -375,7 +380,7 @@ export async function requestApiKeyByEmail(
             existingIdentity.agent.backendPasswordEnc
         ),
         message:
-          'The API key was sent recently. Please check the mailbox or try again later.',
+          'The API key was sent recently. Check your mailbox. ' + RESEND_TRIAL_NOTICE,
       };
     }
 
@@ -553,7 +558,7 @@ export async function requestApiKeyByEmail(
       ...(backendReady && trialBalanceUsd > 0 ? { expires_at: trialExpiresAt.toISOString() } : {}),
     },
     message: !backendReady ? backendSyncError : trialBalanceUsd === 0
-      ? NO_TRIAL_MESSAGE
+      ? (blocked === 'missing_installation' ? MISSING_INSTALLATION_MESSAGE : NO_TRIAL_MESSAGE)
       : 'If the email address is valid, the API key has been sent.',
   };
 }
@@ -616,6 +621,10 @@ export async function getAgentInfo(agentId: number) {
     auth_mode: agent.authMode,
     trial: {
       status: trialStatus,
+      ...(trialStatus === 'not_granted' &&
+        (agent.metadata as { trial_decision?: string } | null)?.trial_decision === 'missing_installation'
+        ? { message: MISSING_INSTALLATION_MESSAGE, review_endpoint: '/v1/support/tickets' }
+        : {}),
       is_trial: trialStatus === 'available',
       trial_balance: trialStatus === 'available' && balance ? Math.min(granted, balance.available_balance) : 0,
       trial_expires_at: agent.wallet?.trialExpiresAt?.toISOString() ?? null,

@@ -102,6 +102,15 @@ const DEFS: Record<string, Def> = {
     description: 'No session with this id exists for this account.',
     agent_steps: ['List sessions with GET /v1/sessions and use an id from that list.'],
   },
+  [C.EXISTING_RESOURCE_UNAVAILABLE]: {
+    category: 'conflict', retryable: false, suggested_action: 'fix_request',
+    description: 'No usable dynamic resource is available for this account and product. No purchase or charge was made.',
+    agent_steps: [
+      'Stop polling and check the selected account and product. If you expected usable traffic, contact support.',
+      'A new purchase requires owner approval. Check the balance first, then use provisioning_mode=purchase with a new Idempotency-Key.',
+    ],
+    owner_steps: ['Check your existing traffic or contact support before authorizing a new purchase.'],
+  },
   [C.EXIT_IP_CHANGED]: {
     category: 'conflict', retryable: false, suggested_action: 'do_not_retry',
     description: 'A strict session lost exit IP continuity.',

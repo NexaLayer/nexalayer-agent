@@ -14,7 +14,7 @@ on error E:
   3. GET /v1/public/status -> if the affected component is not operational: wait_and_retry or pause; stop
   4. if E.known_issue_id or GET /v1/public/known-issues?error_code=E.code matches: run workaround.steps; stop
   5. GET E.doc_url -> follow agent_steps
-  6. POST /v1/support/tickets with request_ids, error_codes, session_id, reproduction, client
+  6. POST /v1/support/tickets with category and summary. Add reproduction.actual for details.
   7. poll GET /v1/support/tickets/{id} no sooner than next_check_after_seconds
 never: send API keys, proxy credentials, or full_url; never retry paid writes without the same Idempotency-Key
 ```
@@ -55,6 +55,24 @@ Every REST error keeps `code`, `message`, and `details` and adds:
   Repeated reports with the same fingerprint (account, category, error codes,
   session) within 24h are appended to the open ticket.
 - Limits: 5 new tickets per hour and 20 per day per key.
+
+### Trial review example
+
+Send this body to `POST /v1/support/tickets` using the affected account's key in the authentication header.
+
+```json
+{
+  "category": "usage_question",
+  "summary": "Please review my trial eligibility",
+  "reproduction": { "actual": "My first key request showed trial.granted=false." }
+}
+```
+
+Keep `summary` to 1–200 characters. Put additional text in
+`reproduction.actual` and `reproduction.expected` (up to 1,000 characters
+each). Omit credentials. A 400 validation response contains field corrections
+and a working example in `error.details`. Use a fresh Idempotency-Key when
+changing the body.
 
 States: `received → triaged → (needs_info | in_progress) → (awaiting_approval |
 workaround_available) → resolved → closed`. `awaiting_approval` means the

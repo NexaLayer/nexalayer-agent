@@ -4,13 +4,14 @@ import { env } from '../../config/env';
 import { ERROR_CODES } from '../../config/constants';
 import { authGuard } from '../../middleware/auth.middleware';
 import { idempotencyGuard } from '../../middleware/idempotency';
-import { AppError, sendSuccess } from '../../utils/response';
+import { AppError, sendError, sendSuccess } from '../../utils/response';
 import { ERROR_CATALOG, errorDocUrl, listErrorCatalog, SUGGESTED_ACTIONS, ERROR_CATEGORIES } from './error-catalog';
 import { KNOWN_ISSUES, listKnownIssues } from './known-issues';
 import { buildSla } from './sla';
 import { getPublicStatus, isComponentId, setComponentStatus } from './status.service';
 import { ticketStateMachine } from './ticket-state';
 import { adminComponentSchema, adminTransitionSchema, createTicketSchema } from './ticket.schema';
+import { TICKET_EXAMPLE, ticketValidationError } from './ticket-validation';
 import { createTicket, getTicket, listTickets, transitionTicket } from './ticket.service';
 import { listCustomerActivity } from './customer-activity';
 import { supportContact } from './support-contact';
@@ -81,7 +82,8 @@ export const SELF_SERVE_PROCEDURE = [
   '  3. GET /v1/public/status -> if the affected component is not operational: wait_and_retry or pause; stop',
   '  4. if E.known_issue_id or GET /v1/public/known-issues?error_code=E.code matches: run workaround.steps; stop',
   '  5. GET E.doc_url -> follow agent_steps',
-  '  6. POST /v1/support/tickets with request_ids, error_codes, session_id, reproduction, client',
+  '  6. POST /v1/support/tickets with category and summary (1–200 characters). Example ' + JSON.stringify(TICKET_EXAMPLE),
+  '     Optional details go in reproduction.actual and reproduction.expected (1000 characters each). Omit secrets.',
   '  7. poll GET /v1/support/tickets/{id} no sooner than next_check_after_seconds',
   'never: send API keys, proxy credentials, or full_url; never retry paid writes without the same Idempotency-Key',
 ].join('\n');
@@ -100,8 +102,12 @@ export async function supportTicketRoutes(app: FastifyInstance): Promise<void> {
     bodyLimit: 32 * 1024,
     preHandler: idempotencyGuard,
   }, async (request, reply) => {
-    const input = createTicketSchema.parse(request.body ?? {});
-    const outcome = await createTicket(agentIdOf(request), input);
+    const input = createTicketSchema.safeParse(request.body ?? {});
+    if (!input.success) {
+      const { message, details } = ticketValidationError(input.error);
+      return sendError(reply, ERROR_CODES.INVALID_REQUEST, message, details, request.startTime);
+    }
+    const outcome = await createTicket(agentIdOf(request), input.data);
     return sendSuccess(reply, outcome.data, outcome.statusCode, request.startTime);
   });
 
