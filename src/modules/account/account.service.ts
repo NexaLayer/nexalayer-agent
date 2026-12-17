@@ -28,7 +28,7 @@ import { sendApiKeyEmail } from './email.service';
 import { sendLoginCodeEmail } from './email.service';
 import { env } from '../../config/env';
 import { checkTrialClaimSurge } from './trial-monitor.service';
-import { blockedDomain, grantBlock, trialCreditExpired } from './trial-policy';
+import { blockedDomain, grantBlock, trialCreditExpired, creditMetadata } from './trial-policy';
 import { sendOpsAlert, OPS_ALERT_EVENTS } from '../ops/ops-alert.service';
 import { maskApiKey } from '../../utils/api-key';
 
@@ -430,7 +430,7 @@ export async function requestApiKeyByEmail(
   if (!blocked && !context.installationId?.trim()) blocked = 'missing_installation';
   if (blocked) trialBalanceUsd = 0;
   const trialExpiresAt = new Date(
-    Date.now() + env.TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000
+    Date.now() + env.TRIAL_DURATION_DAYS * 86_400_000
   );
 
   let agent;
@@ -463,6 +463,7 @@ export async function requestApiKeyByEmail(
             isTrial: trialBalanceUsd > 0,
             metadata: {
               signup_source: 'email_api_key',
+              ...(trialBalanceUsd > 0 ? {trial_expiry_managed:true} : {}),
               trial_decision: blocked ?? (claimContext ? 'granted' : 'network_or_device_limit'),
               acquisition_source:
                 input.acquisition_source ?? 'direct',
@@ -593,11 +594,12 @@ export async function getAgentInfo(agentId: number) {
   const backendReady = Boolean(agent.backendUserId && agent.backendUsername && agent.backendPasswordEnc);
   const balance = backendReady ? await getBalance(agent.id) : null;
   const granted = Number(agent.wallet?.trialBalanceUsd ?? 0);
+  const remaining = balance?.trial_balance ?? Math.min(granted, balance?.available_balance ?? 0);
   const trialStatus = !backendReady ? 'pending'
     : env.TRIAL_PAUSED_AGENT_IDS.has(String(agent.id)) ? 'paused'
     : granted <= 0 ? 'not_granted'
     : trialCreditExpired(agent.wallet?.trialExpiresAt) ? 'expired'
-    : (balance?.available_balance ?? 0) <= 0 ? 'exhausted' : 'available';
+    : remaining <= 0 ? 'exhausted' : 'available';
 
   return {
     agent_id: agent.id,
@@ -621,12 +623,12 @@ export async function getAgentInfo(agentId: number) {
     auth_mode: agent.authMode,
     trial: {
       status: trialStatus,
-      ...(trialStatus === 'not_granted' &&
+      ...(trialStatus === 'not_granted' && !creditMetadata(agent.metadata).trial_credit_version &&
         (agent.metadata as { trial_decision?: string } | null)?.trial_decision === 'missing_installation'
         ? { message: MISSING_INSTALLATION_MESSAGE, review_endpoint: '/v1/support/tickets' }
         : {}),
       is_trial: trialStatus === 'available',
-      trial_balance: trialStatus === 'available' && balance ? Math.min(granted, balance.available_balance) : 0,
+      trial_balance: trialStatus === 'available' ? remaining : 0,
       trial_expires_at: agent.wallet?.trialExpiresAt?.toISOString() ?? null,
     },
     backend_ready: backendReady,

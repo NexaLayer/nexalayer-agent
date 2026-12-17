@@ -26,7 +26,7 @@ vi.mock('../../src/gateway/backend-client', () => ({
 }));
 vi.mock('../../src/config/env', () => ({
   env: {
-    TRIAL_ENABLED: true, TRIAL_BALANCE: 1, TRIAL_DURATION_DAYS: 30, TRIAL_PAUSED_AGENT_IDS: new Set(['7']),
+    TRIAL_ENABLED: true, TRIAL_BALANCE: 1, TRIAL_DURATION_DAYS: 7, TRIAL_PAUSED_AGENT_IDS: new Set(['7']),
     TRIAL_DISPOSABLE_EMAIL_DOMAINS: ' other.example.net, Custom.EXAMPLE.NET ',
     TRIAL_MAX_CLAIMS_PER_IP_PER_DAY: 3, TRIAL_MAX_CLAIMS_PER_DEVICE: 1,
     TRIAL_HOURLY_BUDGET_USD: 20, TRIAL_DAILY_BUDGET_USD: 50,
@@ -85,6 +85,13 @@ describe('account trial status', () => {
     expect(await getAgentInfo(1)).toMatchObject({ backend_ready: false, available_balance: null, trial: {status:'pending'} });
     expect(getBalance).not.toHaveBeenCalled();
   });
+  it('never counts a cash top-up as remaining promotional credit', async () => {
+    db.agentApp.findUnique.mockResolvedValueOnce({...agent,metadata:{trial_credit_version:'review'},
+      wallet:{trialBalanceUsd:1,trialExpiresAt:new Date(Date.now()+86400000)}});
+    vi.mocked(getBalance).mockResolvedValueOnce({available_balance:10,cash_balance:10,trial_balance:0} as any);
+    expect((await getAgentInfo(1)).trial).toMatchObject({status:'exhausted',trial_balance:0});
+  });
+
   it('explains missing installation only for the authenticated owner without exposing other trial rules', async () => {
     for (const reason of ['missing_installation', 'network_or_device_limit', 'disposable']) {
       db.agentApp.findUnique.mockResolvedValueOnce({ ...agent, metadata: { trial_decision: reason } });
@@ -185,11 +192,19 @@ describe('signup and API key delivery', () => {
     }
   });
 
-  it('keeps a normal signup eligible for a grant', async () => {
+  it('grants seven full days from signup and states the same period in both languages', async () => {
+    const start = Date.now();
     const res = await register('new@example.org');
     expect(res.json().data.trial).toMatchObject({ granted: true, amount_usd: 1 });
     expect(db.agentTrialClaim.create).toHaveBeenCalledTimes(1);
-    for (const body of emailBodies()) expect(body).toContain('You received $1');
+    const issued = Date.parse(res.json().data.trial.expires_at) - 7 * 86_400_000;
+    expect(issued).toBeGreaterThanOrEqual(start);
+    expect(issued).toBeLessThanOrEqual(Date.now());
+    for (const body of emailBodies()) {
+      expect(body).toContain('You received $1');
+      expect(body).toContain('valid for 7 days');
+      expect(body).toContain('7 天内有效');
+    }
   });
 
   it('also explains the no-trial policy on direct registration without emailing a key', async () => {

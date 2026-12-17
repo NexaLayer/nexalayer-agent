@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
-import { trialLimitReason } from './trial-policy';
+import { trialLimitReason, creditMetadata } from './trial-policy';
 import { toPublicDynamicProductNo } from '../../gateway/dynamic-product';
 import { prisma } from '../../app';
 import { AppError } from '../../utils/response';
@@ -128,13 +128,24 @@ export async function createBudgetedSession(
   amountUsd: number,
   data: Prisma.AgentSessionUncheckedCreateInput,
   trial?: { quantity: number },
-  balanceCny?: number
+  balanceCny?: number,
+  creditVersion?: Prisma.JsonValue
 ) {
   let blockedDetails: Record<string, unknown> | null = null;
   const session = await prisma.$transaction(async (tx) => {
     // Serialize spend reservations for one API Key so simultaneous agents
     // cannot each pass the same remaining-budget check.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${agentId})`;
+    // Recheck the version read before pricing once we own the same lock as
+    // the admin. A concurrent grant must not bypass the trial guardrails.
+    const current = await tx.agentApp.findUnique({
+      where: { id: agentId }, select: { metadata: true, status: true },
+    });
+    const meta = creditMetadata(current?.metadata);
+    if (!current || (current.status && current.status !== 'active'))
+      throw new AppError(ERROR_CODES.ACCOUNT_DISABLED, 'Account unavailable.');
+    if (meta.trial_credit_pending || meta.trial_credit_version !== creditVersion)
+      throw new AppError(ERROR_CODES.INVALID_STATE_TRANSITION, 'Trial credit changed. Refresh your balance before creating a new session.');
     if (trial) {
       const now = Date.now();
       const active = await tx.agentSession.count({

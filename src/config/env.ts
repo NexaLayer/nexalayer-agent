@@ -62,7 +62,7 @@ const envSchema = z.object({
   TRIAL_MAX_ACTIVE_SESSIONS: z.coerce.number().int().positive().default(1),
   TRIAL_MAX_SESSIONS_PER_DAY: z.coerce.number().int().positive().default(3),
   TRIAL_SESSION_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
-  TRIAL_DURATION_DAYS: z.coerce.number().default(30),
+  TRIAL_DURATION_DAYS: z.coerce.number().int().positive().default(7),
   TRIAL_MAX_CLAIMS_PER_IP_PER_DAY: z.coerce.number().int().positive().default(3),
   TRIAL_MAX_CLAIMS_PER_DEVICE: z.coerce.number().int().positive().default(1),
   TRIAL_DISPOSABLE_EMAIL_DOMAINS: z.string().default(''),

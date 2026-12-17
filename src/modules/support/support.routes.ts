@@ -13,6 +13,7 @@ import { ticketStateMachine } from './ticket-state';
 import { adminComponentSchema, adminTransitionSchema, createTicketSchema } from './ticket.schema';
 import { TICKET_EXAMPLE, ticketValidationError } from './ticket-validation';
 import { createTicket, getTicket, listTickets, transitionTicket } from './ticket.service';
+import { previewTrialCredit, confirmTrialCredit } from '../account/trial-credit';
 import { listCustomerActivity } from './customer-activity';
 import { supportContact } from './support-contact';
 
@@ -138,6 +139,19 @@ export async function supportAdminRoutes(app: FastifyInstance): Promise<void> {
     if (!adminTokenMatches(request.headers.authorization, env.OPS_ADMIN_TOKEN)) {
       throw new AppError(ERROR_CODES.AUTH_INSUFFICIENT_PERMISSION, 'Admin token required');
     }
+  });
+
+  app.post('/agents/:id/trial-credit/preview', { bodyLimit: 2048 }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const { id } = request.params as { id: string };
+    return sendSuccess(reply, await previewTrialCredit(id, request.body), 200, request.startTime);
+  });
+
+  app.post('/agents/:id/trial-credit/confirm', { bodyLimit: 6144 }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const { id } = request.params as { id: string };
+    const result = await confirmTrialCredit(id, request.body, request.headers['idempotency-key']);
+    return sendSuccess(reply, result, 200, request.startTime);
   });
 
   app.get('/customer-activity', async (request, reply) => {

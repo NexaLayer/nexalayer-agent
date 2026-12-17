@@ -1,5 +1,6 @@
 import { settlementRate as effectiveRate, presentBackend, dollars } from './usd';
 import { startCheckout, checkoutStatus, checkoutAmounts } from './pancake';
+import { managedGrant, readManagedBalance } from '../account/trial-credit';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../app';
 import { decrypt } from '../../utils/crypto';
@@ -19,12 +20,11 @@ export type PricingSnapshot = {
   message: string;
 };
 
-async function getAgentBackendToken(
-  agentId: number
-): Promise<string> {
-  const agent = await prisma.agentApp.findUnique({
-    where: { id: agentId },
-  });
+async function getAgentBackendToken(agentId: number): Promise<string> {
+  return userTokenFor(await prisma.agentApp.findUnique({ where: {id:agentId} }));
+}
+
+async function userTokenFor(agent: {backendUsername:string | null; backendPasswordEnc:string | null} | null) {
 
   if (
     !agent?.backendUsername ||
@@ -78,19 +78,28 @@ export async function getPricing(
 }
 
 export async function getBalance(agentId: number) {
-  const userToken = await getAgentBackendToken(agentId);
+  const agent = await prisma.agentApp.findUnique({
+    where:{id:agentId},include:{wallet:{select:{trialExpiresAt:true}}},
+  });
+  const userToken = await userTokenFor(agent);
   const [balanceCny, rate] = await Promise.all([
     backend.getBalance(userToken),
     backend.getUsdtRate(userToken),
   ]);
   const exchangeRate = effectiveRate(rate);
   const balanceUsd = dollars(balanceCny,exchangeRate);
+  // Reconcile only opted-in wallets. An ambiguous split must not make
+  // account reads unavailable or present a cash top-up as new trial credit.
+  const split = agent && managedGrant(agent) && balanceCny > 0
+    ? await readManagedBalance(agent,exchangeRate).catch(() => ({trial_balance:0}))
+    : undefined;
 
   return {
     cash_balance: balanceUsd,
     available_balance: balanceUsd,
+    ...split,
     currency: 'USD',
-    balance: balanceUsd,
+    balance: split && 'available_balance' in split ? split.available_balance : balanceUsd,
     source: 'backend',
     exchange_rate: exchangeRate,
     exchange_rate_pair: 'USDT/CNY',

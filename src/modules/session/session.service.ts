@@ -21,7 +21,8 @@ import {
   ListSessionsQuery,
 } from './session.schema';
 import { shouldReleaseStaticResource } from './session-lifecycle';
-import { confirmedPayment, trialCreditExpired } from '../account/trial-policy';
+import { retireExpiredGrant } from '../account/trial-credit';
+import { confirmedPayment, trialCreditExpired, creditMetadata } from '../account/trial-policy';
 import { createBudgetedSession } from '../account/budget.service';
 import { refundableCharge } from '../../utils/billing';
 import {
@@ -130,7 +131,8 @@ export async function createSession(
     where: { agentId }, select: { id: true },
   });
   // INIT is also a positive ledger entry. Only real settled payments unlock purchase.
-  const trial = claim && !confirmedPayment(
+  const creditVersion = creditMetadata(agent.metadata).trial_credit_version;
+  const trial = (claim || creditVersion) && !confirmedPayment(
     (await backend.getTransactions(userToken, { type: 'cash_recharge', page_size: 100 })).items,
     agent.backendUserId
   ) ? { quantity: input.quantity ?? 1 } : undefined;
@@ -179,7 +181,7 @@ export async function createSession(
         backendProductNo: product?.backendProductNo ?? input.product_no,
         backendOrderNo: input.resource_id,
         provisioningMode: 'existing',
-      }, trial);
+      }, trial, undefined, creditVersion);
 
     provisionExistingSessionAsync(
       session.id,
@@ -222,6 +224,7 @@ export async function createSession(
     assertStaticOrderTerms(input, product);
     assertPriceMatches(product.price, product.upstreamPrice ?? product.price);
   }
+  await retireExpiredGrant(agent);
   // Fetch before taking the budget lock. The order service still checks the
   // balance again when purchasing, since other requests may spend it meanwhile.
   const dynamic = input.session_type === SESSION_TYPE.DYNAMIC;
@@ -272,7 +275,7 @@ export async function createSession(
         backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
         estimatedChargeUsd: estimatedAmountUsd,
-    }, trial, balanceCny
+    }, trial, balanceCny, creditVersion
   );
 
   provisionSessionAsync(
@@ -1294,6 +1297,7 @@ export async function renewSession(
 
   const agent = await prisma.agentApp.findUnique({
     where: { id: agentId },
+    include: {wallet: {select: {trialExpiresAt:true}}},
   });
   if (!agent?.backendUserId) {
     throw new AppError(
@@ -1302,6 +1306,7 @@ export async function renewSession(
     );
   }
 
+  await retireExpiredGrant(agent);
   await backend.renewStaticOrder({
     userId: agent.backendUserId,
     orderNo: session.backendOrderNo,

@@ -40,3 +40,10 @@ export function grantBlock(
   if (!common.includes(domain) && hourly.filter(g => g.normalizedEmail.endsWith('@' + domain)).length >= 3)
     return 'trial_domain_cluster';
 }
+
+// These two fields are server-owned. Original eligibility and claim records
+// stay intact even when support grants credit after a manual review.
+export function creditMetadata(value: unknown) {
+  return (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as
+    Record<string, import('@prisma/client').Prisma.JsonValue>;
+}

@@ -170,6 +170,20 @@ describe('dynamic session admission', () => {
     expect(state.db.agentSession).toHaveLength(0);
   });
 
+  it('enforces grant expiry after a manual review without an original claim',async () => {
+    state.db.agentApp[0].metadata = {trial_credit_version:'reviewed'};
+    const res = await post();
+    expect(res.json().error.code).toBe('TRIAL_NOT_ELIGIBLE');
+    expect(backend.openDynamicProxy).not.toHaveBeenCalled();
+  });
+
+  it('stops a new purchase during an unresolved adjustment', async () => {
+    state.db.agentApp[0].metadata = {trial_credit_pending:'pending'};
+    vi.mocked(backend.getBalance).mockResolvedValueOnce(100);
+    expect((await post()).json().error.code).toBe('INVALID_STATE_TRANSITION');
+    expect(state.db.agentSession).toHaveLength(0);
+  });
+
   it('checks trial limits before rejecting for insufficient funds', async () => {
     state.claim.mockResolvedValue({ id: 1 });
     state.db.agentApp[0].wallet.trialExpiresAt = new Date(Date.now() + 60000);

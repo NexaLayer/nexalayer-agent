@@ -20,8 +20,8 @@ function trialNotice({ trialBalanceUsd, backendReady }: ApiKeyEmailInput): strin
     '请在下单前登录控制台查看当前余额。',
   ];
   return [
-    `You received $${trialBalanceUsd} in trial credit for Dynamic Proxy Pool 2 (up to 0.2 GB per session). Check your balance and trial expiry before ordering.`,
-    `本次已发放 ${trialBalanceUsd} 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。下单前请查看余额和到期时间。`,
+    `You received $${trialBalanceUsd} in trial credit for Dynamic Proxy Pool 2 (up to 0.2 GB per session). Your credit is valid for ${env.TRIAL_DURATION_DAYS} days from signup. Check your balance and expiry before ordering.`,
+    `本次已发放 ${trialBalanceUsd} 美元试用金，仅限动态资源 2，每次最多购买 0.2 GB。试用金自注册起 ${env.TRIAL_DURATION_DAYS} 天内有效。下单前请查看余额和到期时间。`,
   ];
 }
 

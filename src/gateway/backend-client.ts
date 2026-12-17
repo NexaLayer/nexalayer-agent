@@ -1065,3 +1065,28 @@ export async function getTransactions(
   });
   return res.data;
 }
+
+// The owner token never crosses the Agent API boundary. A transport failure
+// cannot tell us whether a write committed. Only the ledger's explicit
+// conflict response is a definitive rejection.
+export async function trialSettlementRate() {
+  return getUsdtRate(await getAdminToken());
+}
+
+export type CreditCommand = {
+  user_id: number; username: string; agent_id: number; target_cny: string;
+} & ({ mode: 'preview' } | { mode: 'apply'; operation_id: string; expected_revision: string });
+
+export async function requestTrialCredit(command: CreditCommand): Promise<unknown> {
+  const res = await fetch(env.BACKEND_BASE_URL.replace(/\/$/, '') + '/api/admin/nexalayer/trial-credit', {
+    method: 'POST',
+    headers: { ...await authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(12_000),
+    redirect: 'error',
+  });
+  const body = await res.json() as {code?: number | string; data?: unknown; detail?: string};
+  if (res.status === 409 && body.code === 'TRIAL_CREDIT_CONFLICT' && body.detail === body.code) return null;
+  if (!res.ok || body.code !== 0 || !body.data) throw new Error('Trial ledger unavailable');
+  return body.data;
+}
