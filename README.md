@@ -7,9 +7,9 @@ NexaLayer MCP Server — a Model Context Protocol (MCP) server that lets AI agen
 The MCP implementation is in [`mcp/`](./mcp/), with its source entry point at [`mcp/src/index.ts`](./mcp/src/index.ts). The published package builds that file to the runtime entry path `mcp/dist/index.js`.
 
 Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`).
-Reference launch figures (observed 2026-11-29): dynamic **$0.23/GB**;
-shared static **$1.06** and **$2.72/month**; exclusive static
-**$1.43–$5.88/month**. The live API is authoritative and inventory can change. Query
+Reference figures (observed 2026-12-18): dynamic **$0.37/GB**;
+exclusive static **$2.62–$7.03/month** (dedicated residential consumer ISP ASN, 100 Mbps baseline bandwidth, expandable on request);
+shared static varies by stock on the live API. The live API is authoritative and inventory can change. Query
 `GET /v1/public/products` or the authenticated product catalog for the current,
 authoritative quote and availability before creating a paid session.
 

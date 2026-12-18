@@ -32,7 +32,7 @@ The server writes protocol messages only to stdout. API errors go through MCP to
 
 `nexalayer_get_session` and `nexalayer_rotate_session` accept optional `include_credentials` (default `false`) and pass it to the API. Credentials are omitted unless `include_credentials=true`; never log them.
 
-Always read `nexalayer_list_products` before purchase because it returns the current live quote and availability. Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`). Reference launch figures (observed 2026-11-29): dynamic $0.23/GB; shared static $1.06 and $2.72/month; exclusive static **$1.43–$5.88/month**. The live API is authoritative and inventory can change.
+Always read `nexalayer_list_products` before purchase because it returns the current live quote and availability. Current public prices follow the live API (`GET https://api.nexalayer.net/v1/public/products`). Reference figures (observed 2026-12-18): dynamic $0.37/GB; exclusive static **$2.62–$7.03/month** (dedicated residential consumer ISP ASN, 100 Mbps baseline bandwidth, expandable on request); shared static varies by stock on the live API. The live API is authoritative and inventory can change.
 
 ```text
 nexalayer_list_products → nexalayer_get_budget → owner approval
