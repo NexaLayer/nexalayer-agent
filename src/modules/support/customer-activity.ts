@@ -48,6 +48,38 @@ function signupDecision(metadata: unknown, hasClaim: boolean) {
   return typeof value === 'string' && decisions.has(value) ? value : hasClaim ? 'granted' : null;
 }
 
+const ACQUISITION_KEYS = [
+  'gclid',
+  'gbraid',
+  'wbraid',
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'landing_page',
+] as const;
+
+function extractAcquisition(metadata: unknown): Record<string, string> | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const meta = metadata as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  if (typeof meta.acquisition_source === 'string' && meta.acquisition_source.trim()) {
+    out.source = meta.acquisition_source.trim();
+  }
+  const nested = meta.acquisition;
+  if (nested && typeof nested === 'object') {
+    const obj = nested as Record<string, unknown>;
+    for (const key of ACQUISITION_KEYS) {
+      const value = obj[key];
+      if (typeof value === 'string' && value.trim()) {
+        out[key] = value.trim();
+      }
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // Compare paired reads across the entire range, including adjacent result pages.
 // The network and user-agent values stay inside the database. A shared client
 // is a review signal only and cannot change anyone's access.
@@ -146,6 +178,7 @@ export async function listCustomerActivity(input: unknown) {
         username: agent.backendUsername ?? agent.name,
         client_name: agent.name,
         registered_at: agent.createdAt,
+        acquisition: extractAcquisition(agent.metadata),
         backend_ready: Boolean(agent.backendUserId && agent.backendUsername),
         signup_trial_decision: signupDecision(agent.metadata, agent.trialClaims.length > 0),
         trial_grant_usd: agent.trialClaims.length ? Number(agent.trialClaims[0].claimedAmountUsd) : 0,

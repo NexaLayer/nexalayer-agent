@@ -188,4 +188,74 @@ describe('listCustomerActivity', () => {
     expect(clusters).toHaveBeenCalledOnce();
     expect(JSON.stringify([first, second])).not.toContain('private detail');
   });
+
+  it('surfaces persisted ad attribution (gclid, utm_*) and validates requestApiKeySchema attribution', async () => {
+    const { requestApiKeySchema } = await import('../../src/modules/account/account.schema');
+    const valid = requestApiKeySchema.safeParse({
+      email: 'dev@example.com',
+      attribution: {
+        gclid: 'Cj0KCQiA_abc123-XYZ',
+        utm_source: 'google',
+        utm_medium: 'cpc',
+        utm_campaign: 'playwright_socks5',
+        utm_term: 'playwright socks5 proxy',
+        landing_page: '/agents/',
+      },
+    });
+    expect(valid.success).toBe(true);
+
+    const invalid = requestApiKeySchema.safeParse({
+      email: 'dev@example.com',
+      attribution: {
+        gclid: 'bad value with spaces',
+        landing_page: 'https://evil.test/x',
+      },
+    });
+    expect(invalid.success).toBe(false);
+
+    const createdAt = new Date('2026-12-18T10:00:00Z');
+    findMany.mockResolvedValueOnce([
+      {
+        id: 210,
+        name: 'dev',
+        backendUsername: 'ag_dev210',
+        backendUserId: 22,
+        metadata: {
+          acquisition_source: 'google',
+          acquisition: {
+            gclid: 'Cj0KCQiA_abc123-XYZ',
+            utm_source: 'google',
+            utm_medium: 'cpc',
+            utm_campaign: 'playwright_socks5',
+            utm_term: 'playwright socks5 proxy',
+            landing_page: '/',
+            ignored_secret: 'do-not-export',
+          },
+        },
+        trialClaims: [],
+        wallet: null,
+        _count: { sessions: 0 },
+        createdAt,
+        apiLogs: [],
+        sessions: [],
+      },
+    ]);
+    groupBy.mockResolvedValueOnce([]);
+    const { listCustomerActivity } = await import('../../src/modules/support/customer-activity');
+    const report = await listCustomerActivity({
+      from: '2026-12-18T00:00:00Z',
+      to: '2026-12-19T00:00:00Z',
+      after: 209,
+    });
+    expect(report.customers[0].acquisition).toEqual({
+      source: 'google',
+      gclid: 'Cj0KCQiA_abc123-XYZ',
+      utm_source: 'google',
+      utm_medium: 'cpc',
+      utm_campaign: 'playwright_socks5',
+      utm_term: 'playwright socks5 proxy',
+      landing_page: '/',
+    });
+    expect(JSON.stringify(report)).not.toContain('do-not-export');
+  });
 });

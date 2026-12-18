@@ -31,6 +31,44 @@ export type RegisterRequest = z.infer<
   typeof registerSchema
 >;
 
+const attrToken = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9._:/%+=-]+$/);
+
+const attrTerm = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) => !/[\r\n\t\0]/.test(value),
+    'Attribution term must be single-line text.'
+  );
+
+const attrPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^\/[a-zA-Z0-9._/%-]*$/);
+
+export const attributionSchema = z
+  .object({
+    gclid: attrToken.optional(),
+    gbraid: attrToken.optional(),
+    wbraid: attrToken.optional(),
+    utm_source: attrToken.optional(),
+    utm_medium: attrToken.optional(),
+    utm_campaign: attrToken.optional(),
+    utm_term: attrTerm.optional(),
+    utm_content: attrToken.optional(),
+    landing_page: attrPath.optional(),
+  })
+  .optional();
+
 export const requestApiKeySchema = z.object({
   email: signupEmail,
   acquisition_source: z
@@ -40,6 +78,7 @@ export const requestApiKeySchema = z.object({
     .max(64)
     .regex(/^[a-zA-Z0-9._-]+$/)
     .optional(),
+  attribution: attributionSchema,
   referral_code: z
     .string()
     .max(50)

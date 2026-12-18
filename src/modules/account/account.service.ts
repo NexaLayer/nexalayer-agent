@@ -451,6 +451,22 @@ export async function requestApiKeyByEmail(
         }
         const claimContext = trialBalanceUsd > 0 ? await claimEligibility(tx, context) : undefined;
         if (!claimContext) trialBalanceUsd = 0;
+        const attributionEntries = input.attribution
+          ? Object.entries(input.attribution).filter(
+              ([, v]) => typeof v === 'string' && v.length > 0
+            )
+          : [];
+        const acquisition = attributionEntries.length
+          ? Object.fromEntries(attributionEntries)
+          : undefined;
+        const resolvedAcquisitionSource =
+          input.acquisition_source ??
+          input.attribution?.utm_source?.slice(0, 64) ??
+          (input.attribution?.gclid ||
+          input.attribution?.gbraid ||
+          input.attribution?.wbraid
+            ? 'google'
+            : 'direct');
         const created = await tx.agentApp.create({
           data: {
             name,
@@ -465,8 +481,8 @@ export async function requestApiKeyByEmail(
               signup_source: 'email_api_key',
               ...(trialBalanceUsd > 0 ? {trial_expiry_managed:true} : {}),
               trial_decision: blocked ?? (claimContext ? 'granted' : 'network_or_device_limit'),
-              acquisition_source:
-                input.acquisition_source ?? 'direct',
+              acquisition_source: resolvedAcquisitionSource,
+              ...(acquisition ? { acquisition } : {}),
             },
           },
         });
