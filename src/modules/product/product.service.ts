@@ -227,7 +227,7 @@ async function fetchCatalog(
     getExchangeRate(userToken),
     includeDynamic ? backend.getDynamicProducts(userToken) : Promise.resolve([]),
     includeStatic ? backend.getStaticProducts(userToken) : Promise.resolve([]),
-    includeStatic && !staticProfitMode ? getOpenAgentPriceMap([103]) : Promise.resolve(new Map()),
+    includeStatic ? getOpenAgentPriceMap([103]) : Promise.resolve(new Map()),
   ]);
 
   const items: ProductListItem[] = [
@@ -261,20 +261,20 @@ async function fetchCatalog(
     }),
     ...staticProducts.flatMap((product) => {
       if (!(product.price > 0)) return [];
+      const agentPrice = findOpenAgentPrice(
+        product.id,
+        [product.productId],
+        agentPrices
+      );
+      if (agentPrice === undefined) return [];
       let upstreamPriceCny = product.price;
       if (!staticProfitMode) {
-        const price = findOpenAgentPrice(
-          product.id,
-          [product.productId],
-          agentPrices
-        );
-        if (price === undefined) return [];
         // IPProxy does not inherit AgentPrice as an ordinary user's sale price.
         // Until the child user has a matching UserPrice, the order endpoint will
         // replace our displayed price with its (usually higher) user/global price.
         // Never advertise a product that cannot be charged at the shown price.
-        if (Math.abs(product.price - price) > 0.0001) return [];
-        upstreamPriceCny = price;
+        if (Math.abs(product.price - agentPrice) > 0.0001) return [];
+        upstreamPriceCny = agentPrice;
       }
       return [{
       product_no: toPublicProductNo(product.productId),

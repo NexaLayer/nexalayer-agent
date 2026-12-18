@@ -105,7 +105,7 @@ vi.mock('../../src/gateway/backend-client', () => ({
       name: 'Tokyo Static',
       proxyType: 103,
       productType: 1,
-      price: 15, // $2.00 at 7.5 rate; + $1.50 profit = $3.50
+      price: 15, // $2.00 at 7.5 rate; + $1.50 profit = $3.50 (intentionally differs from AgentPrice 10)
       stock: 5,
       status: 1,
       country: 'JP',
@@ -113,8 +113,24 @@ vi.mock('../../src/gateway/backend-client', () => ({
       duration: 30,
       unit: 1,
     },
+    {
+      id: 11,
+      productId: '静态IP资源_unassigned',
+      name: 'Internal Unassigned',
+      proxyType: 103,
+      productType: 1,
+      price: 15,
+      stock: 5,
+      status: 1,
+      country: 'US',
+      city: '-',
+      duration: 30,
+      unit: 1,
+    },
   ]),
-  getAgentProductPrices: vi.fn(async () => []),
+  getAgentProductPrices: vi.fn(async () => [
+    { id: 10, type: 'ids_jp_tokyo_1', price: 10, costPrice: 0, globalPrice: 15 },
+  ]),
   getTransactions: vi.fn(async () => ({ items: [] })),
   openDynamicProxy: vi.fn(async () => ({
     order_no: 'dyn-order-1',
@@ -189,7 +205,7 @@ describe('profit-based pricing (NEXALAYER_DYNAMIC_PROFIT & NEXALAYER_STATIC_PROF
         price: 3.5,
       }),
     ]);
-    expect(backend.getAgentProductPrices).not.toHaveBeenCalled();
+    expect(result.items.some((item) => item.product_no.includes('静态IP资源'))).toBe(false);
   });
 
   it('checks upstream + profit balance on dynamic purchase and debits profit after upstream confirmation', async () => {
