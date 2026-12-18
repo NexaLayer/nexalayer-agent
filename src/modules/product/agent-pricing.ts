@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
 import * as backend from '../../gateway/backend-client';
 
@@ -11,6 +12,45 @@ export type OpenAgentPriceMap = Map<string, number>;
 
 export function getOpenAgentDynamicPrice(): number {
   return env.NEXALAYER_DYNAMIC_PRICE_CNY;
+}
+
+export function isDynamicProfitMode(): boolean {
+  return typeof env.NEXALAYER_DYNAMIC_PROFIT === 'number' && Number.isFinite(env.NEXALAYER_DYNAMIC_PROFIT);
+}
+
+export function isStaticProfitMode(): boolean {
+  return typeof env.NEXALAYER_STATIC_PROFIT === 'number' && Number.isFinite(env.NEXALAYER_STATIC_PROFIT);
+}
+
+export function getDynamicProfitUsd(): number {
+  return isDynamicProfitMode() ? Math.max(0, env.NEXALAYER_DYNAMIC_PROFIT!) : 0;
+}
+
+export function getStaticProfitUsd(): number {
+  return isStaticProfitMode() ? Math.max(0, env.NEXALAYER_STATIC_PROFIT!) : 0;
+}
+
+export function usdWithProfit(
+  upstreamPriceCny: number,
+  exchangeRate: number,
+  profitUsd: number
+): number {
+  return new Prisma.Decimal(upstreamPriceCny)
+    .div(exchangeRate)
+    .plus(Math.max(0, profitUsd))
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    .toNumber();
+}
+
+export function profitUsdToCny(
+  profitUsd: number,
+  exchangeRate: number
+): number {
+  if (!(profitUsd > 0) || !(exchangeRate > 0)) return 0;
+  return new Prisma.Decimal(profitUsd)
+    .times(exchangeRate)
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    .toNumber();
 }
 
 export async function getOpenAgentPriceMap(

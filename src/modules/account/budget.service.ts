@@ -129,7 +129,9 @@ export async function createBudgetedSession(
   data: Prisma.AgentSessionUncheckedCreateInput,
   trial?: { quantity: number },
   balanceCny?: number,
-  creditVersion?: Prisma.JsonValue
+  creditVersion?: Prisma.JsonValue,
+  requiredBalanceCny?: number,
+  exchangeRate?: number
 ) {
   let blockedDetails: Record<string, unknown> | null = null;
   const session = await prisma.$transaction(async (tx) => {
@@ -199,7 +201,22 @@ export async function createBudgetedSession(
         return null;
       }
     }
-    if (data.sessionType === SESSION_TYPE.DYNAMIC) {
+    if (requiredBalanceCny !== undefined && requiredBalanceCny > 0) {
+      if (balanceCny === undefined || !Number.isFinite(balanceCny)) {
+        throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Account balance is unavailable.');
+      }
+      if (balanceCny + 0.01 < requiredBalanceCny) {
+        const availableUsd =
+          exchangeRate && exchangeRate > 0
+            ? Math.round((Math.max(0, balanceCny) / exchangeRate) * 100) / 100
+            : 0;
+        throw new AppError(ERROR_CODES.INSUFFICIENT_BALANCE, 'Insufficient balance. No session or order was created.', {
+          estimated_charge_usd: amountUsd,
+          available_usd: availableUsd,
+          available_cny: balanceCny,
+        });
+      }
+    } else if (data.sessionType === SESSION_TYPE.DYNAMIC) {
       if (balanceCny === undefined || !Number.isFinite(balanceCny)) {
         throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Account balance is unavailable.');
       }

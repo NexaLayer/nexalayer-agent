@@ -5,11 +5,17 @@ const getStaticProducts = vi.fn();
 vi.mock('../../src/app', () => ({ prisma: {} }));
 vi.mock('../../src/utils/crypto', () => ({ encrypt: vi.fn(), decrypt: vi.fn() }));
 vi.mock('../../src/gateway/backend-client', () => ({ getDynamicProducts, getStaticProducts }));
-vi.mock('../../src/modules/product/agent-pricing', () => ({
-  getOpenAgentDynamicPrice: () => 1.5,
-  getOpenAgentPriceMap: vi.fn(),
-  resolveOpenAgentPrice: vi.fn(() => 5),
-}));
+vi.mock('../../src/modules/product/agent-pricing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/modules/product/agent-pricing')>();
+  return {
+    ...actual,
+    getOpenAgentDynamicPrice: () => 1.5,
+    getOpenAgentPriceMap: vi.fn(),
+    resolveOpenAgentPrice: vi.fn(() => 5),
+    isDynamicProfitMode: () => false,
+    isStaticProfitMode: () => false,
+  };
+});
 
 describe('session product lookup errors', () => {
   beforeEach(() => vi.clearAllMocks());

@@ -43,6 +43,18 @@ const envSchema = z.object({
   // AgentPrice exists. Keep NexaLayer's reseller sale price explicit until a
   // read-only AgentPrice endpoint is available.
   NEXALAYER_DYNAMIC_PRICE_CNY: z.coerce.number().positive().default(1.5),
+  // Optional fixed USD markup added on top of upstream unit prices
+  // (USD per GB for dynamic, USD per IP per month for static). When set,
+  // NexaLayer prices directly from upstream price + profit without requiring
+  // upstream reseller price overrides.
+  NEXALAYER_DYNAMIC_PROFIT: z.preprocess(
+    (v) => (v === '' || v === undefined ? undefined : v),
+    z.coerce.number().finite().min(0).optional()
+  ),
+  NEXALAYER_STATIC_PROFIT: z.preprocess(
+    (v) => (v === '' || v === undefined ? undefined : v),
+    z.coerce.number().finite().min(0).optional()
+  ),
   PRODUCT_CACHE_TTL_SECONDS: z.coerce.number().int().positive().max(60).default(60),
 
   ENCRYPTION_KEY: z.string().min(32),

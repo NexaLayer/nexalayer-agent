@@ -166,7 +166,7 @@ describe('openAgent product catalog', () => {
     const result = await service.listPublicProducts({ type: 'static', in_stock: true, limit: 20 });
     expect(result.items[0]).toMatchObject({
       product_no: 'NL_JP_Shibuya_1',
-      name: 'SHIBUYA, JP Exclusive Static Proxy',
+      name: 'SHIBUYA, JP Dedicated Static Residential (ISP) Proxy',
       city: 'SHIBUYA',
     });
   });
@@ -191,12 +191,12 @@ describe('openAgent product catalog', () => {
     const service = await import('../../src/modules/product/product.service');
     const result = await service.listPublicProducts({ type: 'static', in_stock: true, limit: 20 });
     expect(result.items).toEqual([
-      expect.objectContaining({ product_no: 'ids_dk-sv_gqc3zgsbg', name: 'DK Exclusive Static Proxy', city: 'DNK000000', city_code: 'DNK000000' }),
-      expect.objectContaining({ product_no: 'ids_ro_gqc3zg3fw', name: 'RO Exclusive Static Proxy', city: 'ROU000000', city_code: 'ROU000000' }),
-      expect.objectContaining({ product_no: '203265624547472c8ba5dadfb2fbbd05', name: 'Frankfurt, DE Exclusive Static Proxy', city: 'DEU000FFO', city_code: 'DEU000FFO' }),
-      expect.objectContaining({ product_no: '67ebedea890e4b42bf129ab35a78789c', name: 'Tokyo, JP Exclusive Static Proxy', city: 'JPN000013', city_code: 'JPN000013' }),
-      expect.objectContaining({ product_no: 'e57047b5c8c64fcebba3e5d299a68be1', name: 'BR Exclusive Static Proxy', city: 'BRA0000RJ', city_code: 'BRA0000RJ' }),
-      expect.objectContaining({ product_no: 'c08e3591504e4680896e184b743a4a2a', name: 'AU Exclusive Static Proxy', city: '-', city_code: '-' }),
+      expect.objectContaining({ product_no: 'ids_dk-sv_gqc3zgsbg', name: 'DK Dedicated Static Residential (ISP) Proxy', city: 'DNK000000', city_code: 'DNK000000' }),
+      expect.objectContaining({ product_no: 'ids_ro_gqc3zg3fw', name: 'RO Dedicated Static Residential (ISP) Proxy', city: 'ROU000000', city_code: 'ROU000000' }),
+      expect.objectContaining({ product_no: '203265624547472c8ba5dadfb2fbbd05', name: 'Frankfurt, DE Dedicated Static Residential (ISP) Proxy', city: 'DEU000FFO', city_code: 'DEU000FFO' }),
+      expect.objectContaining({ product_no: '67ebedea890e4b42bf129ab35a78789c', name: 'Tokyo, JP Dedicated Static Residential (ISP) Proxy', city: 'JPN000013', city_code: 'JPN000013' }),
+      expect.objectContaining({ product_no: 'e57047b5c8c64fcebba3e5d299a68be1', name: 'BR Dedicated Static Residential (ISP) Proxy', city: 'BRA0000RJ', city_code: 'BRA0000RJ' }),
+      expect.objectContaining({ product_no: 'c08e3591504e4680896e184b743a4a2a', name: 'AU Dedicated Static Residential (ISP) Proxy', city: '-', city_code: '-' }),
     ]);
   });
 });

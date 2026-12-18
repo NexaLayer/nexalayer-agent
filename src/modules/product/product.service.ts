@@ -10,6 +10,11 @@ import {
   getOpenAgentPriceMap,
   getOpenAgentDynamicPrice,
   findOpenAgentPrice,
+  isDynamicProfitMode,
+  isStaticProfitMode,
+  getDynamicProfitUsd,
+  getStaticProfitUsd,
+  usdWithProfit,
 } from './agent-pricing';
 import { canonicalStaticCity } from '../session/session-policy';
 import { toPublicProductNo } from './public-product-no';
@@ -158,10 +163,11 @@ function englishStaticName(product: {
   const location = [city, country]
     .filter((part): part is string => Boolean(part && /^[\x20-\x7E]+$/.test(part)))
     .join(', ');
-  const sharing = product.productType === 2 || product.productType === '2'
-    ? 'Shared'
-    : 'Exclusive';
-  return `${location ? `${location} ` : ''}${sharing} Static Proxy`;
+  const isShared = product.productType === 2 || product.productType === '2';
+  const suffix = isShared
+    ? 'Shared Static Proxy'
+    : 'Dedicated Static Residential (ISP) Proxy';
+  return `${location ? `${location} ` : ''}${suffix}`;
 }
 
 async function loadCatalog(
@@ -213,22 +219,29 @@ async function fetchCatalog(
   const userToken = await getPricingToken();
   const includeDynamic = type !== 'static';
   const includeStatic = type !== 'dynamic';
+  const dynamicProfitMode = isDynamicProfitMode();
+  const staticProfitMode = isStaticProfitMode();
+  const dynamicProfitUsd = getDynamicProfitUsd();
+  const staticProfitUsd = getStaticProfitUsd();
   const [exchangeRate, dynamicProducts, staticProducts, agentPrices] = await Promise.all([
     getExchangeRate(userToken),
     includeDynamic ? backend.getDynamicProducts(userToken) : Promise.resolve([]),
     includeStatic ? backend.getStaticProducts(userToken) : Promise.resolve([]),
-    includeStatic ? getOpenAgentPriceMap([103]) : Promise.resolve(new Map()),
+    includeStatic && !staticProfitMode ? getOpenAgentPriceMap([103]) : Promise.resolve(new Map()),
   ]);
-  const usd = (priceCny: number) =>
-    Math.round((priceCny / exchangeRate) * 100) / 100;
 
   const items: ProductListItem[] = [
     ...dynamicProducts.flatMap((product) => {
-      const price = getOpenAgentDynamicPrice();
-      // IPProxy recalculates the user's dynamic price at order time. Do not
-      // advertise a configured NexaLayer price unless the authenticated
-      // pricing account sees the same upstream unit price.
-      if (Math.abs(product.price - price) > 0.0001) return [];
+      if (!(product.price > 0)) return [];
+      let upstreamPriceCny = product.price;
+      if (!dynamicProfitMode) {
+        const configured = getOpenAgentDynamicPrice();
+        // IPProxy recalculates the user's dynamic price at order time. Do not
+        // advertise a configured NexaLayer price unless the authenticated
+        // pricing account sees the same upstream unit price.
+        if (Math.abs(product.price - configured) > 0.0001) return [];
+        upstreamPriceCny = configured;
+      }
       return [{
       product_no: product.type,
       name: product.name,
@@ -238,7 +251,7 @@ async function fetchCatalog(
       // products. Dynamic traffic is quota-based and does not use the static
       // inventory column, which is normally zero for dynamic_2.
       available: true,
-      price: usd(price),
+      price: usdWithProfit(upstreamPriceCny, exchangeRate, dynamicProfitUsd),
       currency: 'USD' as const,
       unit: 'GB',
       country: product.country || undefined,
@@ -247,17 +260,22 @@ async function fetchCatalog(
       }];
     }),
     ...staticProducts.flatMap((product) => {
-      const price = findOpenAgentPrice(
-        product.id,
-        [product.productId],
-        agentPrices
-      );
-      if (price === undefined) return [];
-      // IPProxy does not inherit AgentPrice as an ordinary user's sale price.
-      // Until the child user has a matching UserPrice, the order endpoint will
-      // replace our displayed price with its (usually higher) user/global price.
-      // Never advertise a product that cannot be charged at the shown price.
-      if (Math.abs(product.price - price) > 0.0001) return [];
+      if (!(product.price > 0)) return [];
+      let upstreamPriceCny = product.price;
+      if (!staticProfitMode) {
+        const price = findOpenAgentPrice(
+          product.id,
+          [product.productId],
+          agentPrices
+        );
+        if (price === undefined) return [];
+        // IPProxy does not inherit AgentPrice as an ordinary user's sale price.
+        // Until the child user has a matching UserPrice, the order endpoint will
+        // replace our displayed price with its (usually higher) user/global price.
+        // Never advertise a product that cannot be charged at the shown price.
+        if (Math.abs(product.price - price) > 0.0001) return [];
+        upstreamPriceCny = price;
+      }
       return [{
       product_no: toPublicProductNo(product.productId),
       name: englishStaticName(product),
@@ -266,7 +284,7 @@ async function fetchCatalog(
         ? 'shared' as const
         : 'exclusive' as const,
       available: product.status === 1 && product.stock > 0,
-      price: usd(price),
+      price: usdWithProfit(upstreamPriceCny, exchangeRate, staticProfitUsd),
       currency: 'USD' as const,
       unit: 'month',
       stock: product.stock,

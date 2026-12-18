@@ -613,6 +613,18 @@ export async function refundUserBalance(
   return adjustUserBalance(await getAdminToken(), userId, amount, remark);
 }
 
+export async function debitUserProfit(
+  userId: number,
+  amountCny: number,
+  remark: string
+): Promise<BackendBalanceAdjustResponse> {
+  const debit = Math.round(Math.abs(amountCny) * 100) / 100;
+  if (!(debit > 0)) {
+    throw new Error('Profit debit amount must be positive');
+  }
+  return adjustUserBalance(await getAdminToken(), userId, -debit, remark);
+}
+
 export async function getAreaHierarchy(
   userToken: string
 ): Promise<BackendAreaHierarchyResponse> {

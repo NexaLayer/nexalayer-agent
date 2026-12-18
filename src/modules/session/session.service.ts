@@ -29,6 +29,12 @@ import {
   getOpenAgentPriceMap,
   getOpenAgentDynamicPrice,
   resolveOpenAgentPrice,
+  isDynamicProfitMode,
+  isStaticProfitMode,
+  getDynamicProfitUsd,
+  getStaticProfitUsd,
+  usdWithProfit,
+  profitUsdToCny,
 } from '../product/agent-pricing';
 import { matchesPublicOrUpstream } from '../product/public-product-no';
 import {
@@ -222,15 +228,18 @@ export async function createSession(
   );
   if (input.session_type === SESSION_TYPE.STATIC) {
     assertStaticOrderTerms(input, product);
-    assertPriceMatches(product.price, product.upstreamPrice ?? product.price);
+    if (!isStaticProfitMode()) {
+      assertPriceMatches(product.price, product.upstreamPrice ?? product.price);
+    }
   }
   await retireExpiredGrant(agent);
   // Fetch before taking the budget lock. The order service still checks the
   // balance again when purchasing, since other requests may spend it meanwhile.
   const dynamic = input.session_type === SESSION_TYPE.DYNAMIC;
+  const unitProfitUsd = dynamic ? getDynamicProfitUsd() : getStaticProfitUsd();
   const [rate, balanceCny] = await Promise.all([
     backend.getUsdtRate(userToken),
-    dynamic ? backend.getBalance(userToken) : undefined,
+    dynamic || unitProfitUsd > 0 ? backend.getBalance(userToken) : undefined,
   ]);
   const exchangeRate = Number(
     rate.effective_rate ?? rate.rate
@@ -242,18 +251,24 @@ export async function createSession(
     );
   }
   const quantity = input.quantity ?? 1;
+  const factor = dynamic ? 1 : staticOrderPriceFactor(product);
   // Match the backend's decimal multiplication for fractional GB. USD cents
   // are for display and budget limits only (e.g. 1.5 CNY × 0.2 GB = 0.3).
-  const estimatedAmountCny = dynamic
+  const upstreamTotalCny = dynamic
     ? new Prisma.Decimal(product.price).times(quantity).toNumber()
-    : product.price * quantity * staticOrderPriceFactor(product);
+    : product.price * quantity * factor;
+  const profitTotalUsd = unitProfitUsd * quantity * factor;
+  const profitCny = profitUsdToCny(profitTotalUsd, exchangeRate);
+  const totalChargeCny = Math.round((upstreamTotalCny + profitCny) * 100) / 100;
   const estimatedAmountUsd =
     Math.round(
-      (estimatedAmountCny / exchangeRate) * 100
+      ((upstreamTotalCny / exchangeRate) + profitTotalUsd) * 100
     ) / 100;
-  const unitPriceUsd =
-    Math.round((product.price / exchangeRate) * 100) /
-    100;
+  const unitPriceUsd = usdWithProfit(
+    product.price,
+    exchangeRate,
+    unitProfitUsd
+  );
 
   const session = await createBudgetedSession(
     agentId,
@@ -275,7 +290,12 @@ export async function createSession(
         backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
         estimatedChargeUsd: estimatedAmountUsd,
-    }, trial, balanceCny, creditVersion
+    },
+    trial,
+    balanceCny,
+    creditVersion,
+    profitCny > 0 ? totalChargeCny : undefined,
+    exchangeRate
   );
 
   provisionSessionAsync(
@@ -289,7 +309,9 @@ export async function createSession(
     input,
     product,
     exchangeRate,
-    estimatedAmountCny
+    upstreamTotalCny,
+    profitCny,
+    profitTotalUsd
   ).catch((err) => {
     console.error(
       `Async provision failed for ${sessionId}:`,
@@ -456,8 +478,19 @@ export async function lookupProductInfo(
       );
     }
 
-    const price = getOpenAgentDynamicPrice();
-    if (checkPrice) assertPriceMatches(price, match.price);
+    let price: number;
+    if (isDynamicProfitMode()) {
+      if (!(match.price > 0)) {
+        throw new AppError(
+          ERROR_CODES.BACKEND_ERROR,
+          `Upstream dynamic price unavailable for ${publicProductNo}`
+        );
+      }
+      price = match.price;
+    } else {
+      price = getOpenAgentDynamicPrice();
+      if (checkPrice) assertPriceMatches(price, match.price);
+    }
 
     return {
       backendProductNo: match.backendProductNo,
@@ -486,15 +519,27 @@ export async function lookupProductInfo(
     );
   }
   const validProjectIds = projectIds(match.projectList);
+  const upstreamPrice = Number(match.price);
+  const price = isStaticProfitMode()
+    ? (() => {
+        if (!(upstreamPrice > 0)) {
+          throw new AppError(
+            ERROR_CODES.BACKEND_ERROR,
+            `Upstream static price unavailable for ${match.productId}`
+          );
+        }
+        return upstreamPrice;
+      })()
+    : resolveOpenAgentPrice(
+        {
+          id: match.id,
+          productNo: match.productId,
+        },
+        await getOpenAgentPriceMap([103])
+      );
   return {
     backendProductNo: match.productId,
-    price: resolveOpenAgentPrice(
-      {
-        id: match.id,
-        productNo: match.productId,
-      },
-      await getOpenAgentPriceMap([103])
-    ),
+    price,
     proxyType: match.proxyType,
     flow: match.flow ?? 0,
     stock: match.stock,
@@ -505,7 +550,7 @@ export async function lookupProductInfo(
     projectId: chooseStaticProjectId(match),
     projectRequired: validProjectIds.length > 0,
     validProjectIds,
-    upstreamPrice: Number(match.price),
+    upstreamPrice,
   };
 }
 
@@ -538,6 +583,48 @@ function chooseStaticProjectId(product: {
     : String(projectId);
 }
 
+async function collectProfitFee(params: {
+  agentId: number;
+  backendUserId: number;
+  profitCny: number;
+  profitUsd: number;
+  remark: string;
+  backendOrderNo?: string;
+  sessionDbId?: number;
+}): Promise<number> {
+  if (!(params.profitCny > 0)) return 0;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await backend.debitUserProfit(
+        params.backendUserId,
+        params.profitCny,
+        params.remark
+      );
+      return params.profitCny;
+    } catch (err) {
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      console.error(
+        `[billing] profit debit failed for agent #${params.agentId}:`,
+        (err as Error).message
+      );
+      void sendOpsAlert(OPS_ALERT_EVENTS.DEBIT_PROVISION_MISMATCH, 'warning', {
+        kind: 'profit_debit_failed',
+        agent_id: params.agentId,
+        backend_user_id: params.backendUserId,
+        session_db_id: params.sessionDbId,
+        backend_order_no: params.backendOrderNo,
+        profit_cny: params.profitCny,
+        profit_usd: Math.round(params.profitUsd * 100) / 100,
+        error: (err as Error).message,
+      });
+    }
+  }
+  return 0;
+}
+
 async function provisionSessionAsync(
   sessionDbId: number,
   agent: {
@@ -549,7 +636,9 @@ async function provisionSessionAsync(
   input: CreateSessionRequest,
   product: ProductInfo,
   exchangeRate: number,
-  totalAmount: number
+  totalAmount: number,
+  profitCny = 0,
+  profitTotalUsd = 0
 ): Promise<void> {
   let balanceBefore: number | undefined;
   let userToken: string | undefined;
@@ -705,7 +794,18 @@ async function provisionSessionAsync(
     }
 
     if (!backendOrderNo) throw new Error('Backend order number is missing');
-    const actualChargeCny = await waitForTransactionDebit(userToken, backendOrderNo);
+    const actualUpstreamChargeCny = await waitForTransactionDebit(userToken, backendOrderNo);
+    const collectedProfitCny = await collectProfitFee({
+      agentId: agent.id,
+      backendUserId: agent.backendUserId,
+      profitCny,
+      profitUsd: profitTotalUsd,
+      remark: `NexaLayer service fee (order=${backendOrderNo}, sessionDbId=${sessionDbId})`,
+      backendOrderNo,
+      sessionDbId,
+    });
+    const actualChargeCny =
+      Math.round((actualUpstreamChargeCny + collectedProfitCny) * 100) / 100;
     const actualChargeUsd = Math.round((actualChargeCny / exchangeRate) * 100) / 100;
 
     const active = await prisma.agentSession.update({
@@ -1307,6 +1407,63 @@ export async function renewSession(
   }
 
   await retireExpiredGrant(agent);
+
+  const staticProfitUsd = getStaticProfitUsd();
+  let renewProfitUsd = 0;
+  let renewProfitCny = 0;
+  if (staticProfitUsd > 0) {
+    if (!agent.backendUsername || !agent.backendPasswordEnc) {
+      throw new AppError(
+        ERROR_CODES.BACKEND_ERROR,
+        'Backend credentials missing'
+      );
+    }
+    const userToken = await backend.getUserToken(
+      agent.backendUsername,
+      decrypt(agent.backendPasswordEnc)
+    );
+    const [rate, balanceCny, staticProducts] = await Promise.all([
+      backend.getUsdtRate(userToken),
+      backend.getBalance(userToken),
+      session.backendProductNo
+        ? backend.getStaticProducts(userToken).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    const exchangeRate = Number(rate.effective_rate ?? rate.rate);
+    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+      throw new AppError(
+        ERROR_CODES.BACKEND_ERROR,
+        'Backend exchange rate is unavailable'
+      );
+    }
+    renewProfitUsd = staticProfitUsd * duration;
+    renewProfitCny = profitUsdToCny(renewProfitUsd, exchangeRate);
+    const matchedProduct = session.backendProductNo
+      ? staticProducts.find((p) =>
+          matchesPublicOrUpstream(session.backendProductNo!, p.productId)
+        )
+      : undefined;
+    const upstreamRenewCny =
+      matchedProduct && matchedProduct.price > 0
+        ? matchedProduct.price * duration
+        : 0;
+    const requiredCny =
+      Math.round((upstreamRenewCny + renewProfitCny) * 100) / 100;
+    if (balanceCny + 0.01 < requiredCny) {
+      throw new AppError(
+        ERROR_CODES.INSUFFICIENT_BALANCE,
+        'Insufficient balance to renew this session.',
+        {
+          estimated_charge_usd:
+            Math.round(((upstreamRenewCny / exchangeRate) + renewProfitUsd) * 100) / 100,
+          available_usd:
+            Math.round((Math.max(0, balanceCny) / exchangeRate) * 100) / 100,
+          available_cny: balanceCny,
+        }
+      );
+    }
+  }
+
   await backend.renewStaticOrder({
     userId: agent.backendUserId,
     orderNo: session.backendOrderNo,
@@ -1315,6 +1472,18 @@ export async function renewSession(
     country: session.countryCode ?? '',
     city: session.cityCode ?? '',
   });
+
+  if (renewProfitCny > 0) {
+    await collectProfitFee({
+      agentId: agent.id,
+      backendUserId: agent.backendUserId,
+      profitCny: renewProfitCny,
+      profitUsd: renewProfitUsd,
+      remark: `NexaLayer renewal fee (order=${session.backendOrderNo}, duration=${duration}m)`,
+      backendOrderNo: session.backendOrderNo,
+      sessionDbId: session.id,
+    });
+  }
 
   const durationMs =
     duration * 30 * 24 * 60 * 60 * 1000;
