@@ -74,7 +74,7 @@ describe('MCP include_credentials contract', () => {
     }
     expect(mcp).toContain(`export const MCP_VERSION = '${pkgVersion}'`);
     expect(mcp).toContain('version: MCP_VERSION');
-    const price = '**$1.43–$5.88/month**';
+    const price = '**$2.62–$7.03/month**';
     expect(read('README.md')).toContain(price);
     expect(read('mcp/README.md')).toContain(price);
     expect(read('README.md')).toContain('live API is authoritative');
