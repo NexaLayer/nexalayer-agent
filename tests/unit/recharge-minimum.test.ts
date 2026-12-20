@@ -73,7 +73,7 @@ describe('Base USDC top-up', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getUsdcRate.mockResolvedValue({ effective_rate: 6.6154, min_amount_cny: 66.16 });
+    mocks.getUsdcRate.mockResolvedValue({ effective_rate: 6.6154, min_amount_cny: 66.16, scanner_recent: true });
     mocks.createUsdcRechargeOrder.mockResolvedValue(invoice);
   });
   it('uses the USDC minimum and preserves the exact transfer amount', async () => {
@@ -96,6 +96,11 @@ describe('Base USDC top-up', () => {
     expect(await checkRechargeStatus(42, invoice.order_id)).toMatchObject({
       expire_at: '2026-12-27T01:20:45Z',
     });
+  });
+  it.each([false, undefined])('does not request payment without recent scan evidence (%s)', async recent => {
+    mocks.getUsdcRate.mockResolvedValue({ effective_rate: 6.6154, min_amount_cny: 66.16, scanner_recent: recent });
+    await expect(createUsdcRecharge(42, 10)).rejects.toThrow('confirmation is delayed');
+    expect(mocks.createUsdcRechargeOrder).not.toHaveBeenCalled();
   });
   it('rejects underpayment before calling the backend', async () => {
     await expect(createUsdcRecharge(42, 9.99)).rejects.toThrow();

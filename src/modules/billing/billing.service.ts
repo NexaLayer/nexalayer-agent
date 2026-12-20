@@ -171,6 +171,10 @@ export async function createUsdcRecharge(agentId: number, amountUsd: number) {
   }
   const token = await getAgentBackendToken(agentId);
   const quote = await backend.getUsdcRate(token);
+  if (quote.scanner_recent !== true) {
+    throw new AppError(ERROR_CODES.UPSTREAM_UNAVAILABLE,
+      'USDC confirmation is delayed. Please wait before creating a new order.');
+  }
   const rate = effectiveRate({ rate: quote.effective_rate });
   const amountCny = Math.max(roundCny(amountUsd * rate), quote.min_amount_cny);
   if (!Number.isFinite(amountCny) || amountCny > 50000) {

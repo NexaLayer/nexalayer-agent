@@ -905,7 +905,7 @@ export async function getStaticOrders(
 }
 
 export async function getUsdcRate(userToken: string) {
-  const res = await fetchJson<BackendResponse<{ effective_rate: number; min_amount_cny: number }>>(
+  const res = await fetchJson<BackendResponse<{ effective_rate: number; min_amount_cny: number; scanner_recent: boolean }>>(
     '/api/usdc/rate', { headers: { Authorization: `Bearer ${userToken}` } }
   );
   return res.data;
