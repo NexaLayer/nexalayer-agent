@@ -904,6 +904,30 @@ export async function getStaticOrders(
   };
 }
 
+export async function getUsdcRate(userToken: string) {
+  const res = await fetchJson<BackendResponse<{ effective_rate: number; min_amount_cny: number }>>(
+    '/api/usdc/rate', { headers: { Authorization: `Bearer ${userToken}` } }
+  );
+  return res.data;
+}
+
+export async function createUsdcRechargeOrder(userToken: string, amountCny: number) {
+  const res = await fetchJson<BackendResponse<unknown>>('/api/usdc/create-order', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userToken}` },
+    body: JSON.stringify({ amount_cny: amountCny }),
+  });
+  return res.data;
+}
+
+export async function checkUsdcOrderStatus(userToken: string, orderId: string) {
+  const res = await fetchJson<BackendResponse<unknown>>(
+    `/api/usdc/check-status?order_id=${encodeURIComponent(orderId)}`,
+    { headers: { Authorization: `Bearer ${userToken}` } }
+  );
+  return res.data;
+}
+
 export async function createUsdtRechargeOrder(
   userToken: string,
   amountCny: number
@@ -935,7 +959,7 @@ export async function checkUsdtOrderStatus(
 ): Promise<BackendUsdtOrderResponse> {
   const res = await fetchJson<
     BackendResponse<BackendUsdtOrderResponse>
-  >(`/api/usdt/check-status?order_id=${orderId}`, {
+  >(`/api/usdt/check-status?order_id=${encodeURIComponent(orderId)}`, {
     headers: { Authorization: `Bearer ${userToken}` },
   });
   return res.data;

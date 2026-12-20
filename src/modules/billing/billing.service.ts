@@ -1,3 +1,4 @@
+import { z } from 'zod/v3';
 import { settlementRate as effectiveRate, presentBackend, dollars } from './usd';
 import { startCheckout, checkoutStatus, checkoutAmounts } from './pancake';
 import { managedGrant, readManagedBalance } from '../account/trial-credit';
@@ -137,6 +138,63 @@ async function billingUser(agentId:number) {
   return user.backendUserId;
 }
 
+const usdcId = /^USDC[0-9]{14}[A-F0-9]{8}$/;
+const usdcFields = z.object({
+  order_id: z.string().regex(usdcId),
+  amount_usdc: z.string().regex(/^\d+\.\d{2}$/).refine(v => Number(v) >= 10),
+  expire_at: z.string().datetime(),
+});
+const usdcInvoice = usdcFields.extend({
+  network: z.literal('Base'),
+  currency: z.literal('USDC'),
+  wallet_address: z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(v => !/^0x0+$/.test(v)),
+  usdc_rate: z.number().positive(),
+  min_amount_usdc: z.number().positive(),
+  created_at: z.string(),
+});
+const usdcStatus = usdcFields.extend({
+  status: z.enum(['pending', 'detected', 'confirmed', 'cancelled', 'expired', 'manual_review']),
+  transaction_hash: z.string().nullable(),
+  confirmations: z.number().int().nonnegative(),
+  scan_error: z.string().nullish(),
+});
+
+export async function createUsdcRecharge(agentId: number, amountUsd: number) {
+  if (!Number.isFinite(amountUsd) || amountUsd < DEFAULT_MIN_RECHARGE_USD) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Minimum recharge is 10 USD');
+  }
+  const token = await getAgentBackendToken(agentId);
+  const quote = await backend.getUsdcRate(token);
+  const rate = effectiveRate({ rate: quote.effective_rate });
+  const amountCny = Math.max(roundCny(amountUsd * rate), quote.min_amount_cny);
+  if (!Number.isFinite(amountCny) || amountCny > 50000) {
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Amount outside USDC invoice limits');
+  }
+  const parsed = usdcInvoice.safeParse(await backend.createUsdcRechargeOrder(token, amountCny));
+  if (!parsed.success) {
+    throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Invalid Base USDC invoice');
+  }
+  const order = parsed.data;
+  await prisma.agentUsageRecord.create({
+    data: {
+      agentId, action: 'recharge_created', resourceType: 'billing',
+      details: {
+        order_id: order.order_id, source: 'usdc', currency: 'USDC', network: 'Base',
+        amount_usd: amountUsd, amount_cny: amountCny, amount_usdc: order.amount_usdc,
+      },
+    },
+  }).catch(error => {
+    console.error('[billing] could not record recharge activity', { agentId, errorCode: error.code });
+  });
+  return {
+    order_id: order.order_id, source: 'usdc', amount_usd: amountUsd, amount: amountUsd,
+    amount_usdc: order.amount_usdc, currency: CURRENCY, payment_currency: 'USDC',
+    network: order.network, status: 'pending', exchange_rate: order.usdc_rate,
+    exchange_rate_pair: 'USDC/CNY', wallet_address: order.wallet_address,
+    min_amount_usdc: order.min_amount_usdc, created_at: order.created_at, expire_at: order.expire_at,
+  };
+}
+
 export async function createUsdtRecharge(
   agentId: number,
   amountUsd: number
@@ -224,6 +282,20 @@ export async function checkRechargeStatus(
   if (/^NL[a-f0-9]{30}$/.test(orderId)) return checkoutStatus(agentId,await billingUser(agentId),orderId);
   const userToken =
     await getAgentBackendToken(agentId);
+  if (/^usdc/i.test(orderId)) {
+    if (!usdcId.test(orderId)) throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Invalid USDC order ID');
+    const result = usdcStatus.safeParse(await backend.checkUsdcOrderStatus(userToken, orderId));
+    if (!result.success || result.data.order_id !== orderId) {
+      throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Invalid USDC order status');
+    }
+    const order = result.data;
+    return {
+      order_id: orderId, source: 'usdc', network: 'Base', currency: CURRENCY,
+      payment_currency: 'USDC', amount_usdc: order.amount_usdc, status: order.status,
+      tx_hash: order.transaction_hash, confirmations: order.confirmations,
+      expire_at: order.expire_at, scan_pending: Boolean(order.scan_error),
+    };
+  }
   const order = await backend.checkUsdtOrderStatus(
     userToken,
     orderId
@@ -291,6 +363,7 @@ export async function getTransactions(
         balance: dollars(toNumber(balance),exchangeRate),
         currency: 'USD',
         source: originalUsd !== undefined ? 'waffo' :
+          item.type === 'cash_recharge' && usdcId.test(String(item.order_no)) ? 'usdc' :
           item.type === 'cash_recharge' && /^USDT[0-9]{14}[A-F0-9]{8}$/.test(String(item.order_no))
             ? 'usdt' : 'backend',
         exchange_rate: exchangeRate,

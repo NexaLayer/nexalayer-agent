@@ -4,6 +4,7 @@ import {
   handleGetPricing,
   handleRecharge,
   handleUsdtRecharge,
+  handleUsdcRecharge,
   handleRechargeStatus,
   handleGetTransactions,
 } from './billing.controller';
@@ -28,6 +29,11 @@ export async function billingRoutes(
     '/recharge/usdt',
     { preHandler: [rejectDemoMutation, idempotencyGuard] },
     handleUsdtRecharge
+  );
+  app.post(
+    '/recharge/usdc',
+    { preHandler: [rejectDemoMutation, idempotencyGuard] },
+    handleUsdcRecharge
   );
   app.get(
     '/recharge/:order_id/status',
