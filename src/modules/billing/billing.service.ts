@@ -139,10 +139,16 @@ async function billingUser(agentId:number) {
 }
 
 const usdcId = /^USDC[0-9]{14}[A-F0-9]{8}$/;
+// The billing gateway can serialize UTC timestamps without the ISO T/Z.
+const usdcTimestamp = z.string().transform(value =>
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+    ? value.replace(' ', 'T') + 'Z'
+    : value
+).pipe(z.string().datetime());
 const usdcFields = z.object({
   order_id: z.string().regex(usdcId),
   amount_usdc: z.string().regex(/^\d+\.\d{2}$/).refine(v => Number(v) >= 10),
-  expire_at: z.string().datetime(),
+  expire_at: usdcTimestamp,
 });
 const usdcInvoice = usdcFields.extend({
   network: z.literal('Base'),
@@ -150,7 +156,7 @@ const usdcInvoice = usdcFields.extend({
   wallet_address: z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(v => !/^0x0+$/.test(v)),
   usdc_rate: z.number().positive(),
   min_amount_usdc: z.number().positive(),
-  created_at: z.string(),
+  created_at: usdcTimestamp,
 });
 const usdcStatus = usdcFields.extend({
   status: z.enum(['pending', 'detected', 'confirmed', 'cancelled', 'expired', 'manual_review']),

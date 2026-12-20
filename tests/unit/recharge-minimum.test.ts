@@ -84,6 +84,19 @@ describe('Base USDC top-up', () => {
     expect(mocks.createUsdcRechargeOrder).toHaveBeenCalledExactlyOnceWith('test-token', 66.16);
     expect(mocks.createUsdtRechargeOrder).not.toHaveBeenCalled();
   });
+  it('normalizes legacy UTC timestamps on both create and status', async () => {
+    const raw = { ...invoice, expire_at: '2026-12-27 01:20:45' };
+    mocks.createUsdcRechargeOrder.mockResolvedValue(raw);
+    mocks.checkUsdcOrderStatus.mockResolvedValue({
+      ...raw, status: 'pending', confirmations: 0, transaction_hash: null,
+    });
+    expect(await createUsdcRecharge(42, 10)).toMatchObject({
+      created_at: '2026-12-20T15:40:00Z', expire_at: '2026-12-27T01:20:45Z',
+    });
+    expect(await checkRechargeStatus(42, invoice.order_id)).toMatchObject({
+      expire_at: '2026-12-27T01:20:45Z',
+    });
+  });
   it('rejects underpayment before calling the backend', async () => {
     await expect(createUsdcRecharge(42, 9.99)).rejects.toThrow();
     expect(mocks.createUsdcRechargeOrder).not.toHaveBeenCalled();
