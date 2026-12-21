@@ -29,7 +29,7 @@ describe('email login input contract', () => {
   it('accepts a normalized email login request shape', () => {
     expect(
       requestEmailLoginCodeSchema.parse({ email: 'dev@nexalayer.net' })
-    ).toEqual({ email: 'dev@nexalayer.net' });
+    ).toEqual({ email: 'dev@nexalayer.net', email_language: 'en' });
   });
 
   it('requires exactly six numeric digits', () => {

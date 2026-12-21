@@ -275,6 +275,7 @@ export async function registerAgent(
 }
 
 async function sendApiKeyForAgent(input: {
+  language: 'en' | 'zh';
   agentId: number;
   email: string;
   apiKey: string;
@@ -290,6 +291,7 @@ async function sendApiKeyForAgent(input: {
   }
 
   await sendApiKeyEmail({
+    language: input.language,
     to: input.email,
     apiKey: input.apiKey,
     backendReady: input.backendReady,
@@ -315,6 +317,7 @@ async function sendApiKeyForAgent(input: {
 }
 
 async function resendExistingApiKey(input: {
+  language: 'en' | 'zh';
   agent: {
     id: number;
     apiKey: string;
@@ -326,6 +329,7 @@ async function resendExistingApiKey(input: {
   email: string;
 }) {
   await sendApiKeyForAgent({
+    language: input.language,
     agentId: input.agent.id,
     email: input.email,
     apiKey: input.agent.apiKey,
@@ -385,6 +389,7 @@ export async function requestApiKeyByEmail(
     }
 
     return resendExistingApiKey({
+      language: input.email_language,
       agent: existingIdentity.agent,
       email: normalizedEmail,
     });
@@ -410,6 +415,7 @@ export async function requestApiKeyByEmail(
       },
     });
     return resendExistingApiKey({
+      language: input.email_language,
       agent: legacyClaim.agent,
       email: normalizedEmail,
     });
@@ -531,6 +537,7 @@ export async function requestApiKeyByEmail(
     if (identity) {
       onAccountIdentified?.(identity.agent.id);
       return resendExistingApiKey({
+        language: input.email_language,
         agent: identity.agent,
         email: normalizedEmail,
       });
@@ -557,6 +564,7 @@ export async function requestApiKeyByEmail(
 
   onAccountIdentified?.(agent.id);
   await sendApiKeyForAgent({
+    language: input.email_language,
     agentId: agent.id,
     email: normalizedEmail,
     apiKey,
@@ -655,7 +663,7 @@ export async function getAgentInfo(agentId: number) {
   };
 }
 
-export async function requestEmailLoginCode(email: string) {
+export async function requestEmailLoginCode(email: string, language: 'en' | 'zh' = 'en') {
   const normalizedEmail = normalizeEmail(email);
   const identity = await prisma.agentEmailIdentity.findUnique({
     where: { emailHash: hashEmail(normalizedEmail) },
@@ -702,6 +710,7 @@ export async function requestEmailLoginCode(email: string) {
 
   try {
     await sendLoginCodeEmail({
+      language,
       to: normalizedEmail,
       code,
       expiresInMinutes: LOGIN_CODE_TTL_MINUTES,

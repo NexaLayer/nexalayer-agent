@@ -52,7 +52,7 @@ export async function handleSetEmailPassword(request: FastifyRequest, reply: Fas
 
 export async function handleRequestEmailLoginCode(request: FastifyRequest, reply: FastifyReply) {
   const body = requestEmailLoginCodeSchema.parse(request.body);
-  const result = await requestEmailLoginCode(body.email);
+  const result = await requestEmailLoginCode(body.email, body.email_language);
   sendSuccess(reply, result, 200, request.startTime);
 }
 

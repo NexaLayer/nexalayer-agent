@@ -10,6 +10,7 @@ import { getBalance } from '../../src/modules/billing/billing.service';
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(), $executeRaw: vi.fn(),
   agentApp: { create: vi.fn().mockResolvedValue({ id: 1, createdAt: new Date(), status: 'active' }), update: vi.fn(), findUnique: vi.fn() },
+  agentEmailLoginCode: { findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
   agentSession: { count: vi.fn().mockResolvedValue(0) },
   agentEmailIdentity: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   agentTrialClaim: {
@@ -46,7 +47,8 @@ const register = (email: string, withInstallation = true) => app.inject({
 });
 function emailBodies(): string[] {
   expect(mail).toHaveBeenCalledTimes(1);
-  const { text, html } = JSON.parse(String(mail.mock.calls[0][1]?.body));
+  const { subject, text, html } = JSON.parse(String(mail.mock.calls[0][1]?.body));
+  expect(subject + text + html).not.toMatch(/\p{Script=Han}/u);
   return [text, html];
 }
 
@@ -161,7 +163,7 @@ describe('signup and API key delivery', () => {
       backend_sync_pending: true, trial_decision: 'granted', signup_source: 'email_api_key',
     });
     for (const body of emailBodies()) {
-      expect(body).toContain('尚未开通');
+      expect(body).toContain('still setting up');
       expect(body).not.toContain('is ready');
     }
   });
@@ -187,12 +189,12 @@ describe('signup and API key delivery', () => {
     expect(db.agentWallet.create).not.toHaveBeenCalled();
     for (const body of emailBodies()) {
       expect(body).toContain('No trial credit');
-      expect(body).toContain('充值');
+      expect(body).toContain('top up');
       expect(body).not.toContain('$1');
     }
   });
 
-  it('grants seven full days from signup and states the same period in both languages', async () => {
+  it('grants seven full days from signup and states the same period in both formats', async () => {
     const start = Date.now();
     const res = await register('new@example.org');
     expect(res.json().data.trial).toMatchObject({ granted: true, amount_usd: 1 });
@@ -203,7 +205,7 @@ describe('signup and API key delivery', () => {
     for (const body of emailBodies()) {
       expect(body).toContain('You received $1');
       expect(body).toContain('valid for 7 days');
-      expect(body).toContain('7 天内有效');
+      expect(body).toContain('0.2 GB');
     }
   });
 
@@ -241,5 +243,46 @@ describe('signup and API key delivery', () => {
     expect(res.json().data.trial).toBeUndefined();
     expect(db.$transaction).not.toHaveBeenCalled();
     for (const body of emailBodies()) expect(body).not.toContain('No trial credit');
+  });
+});
+
+describe('customer email language', () => {
+  it.each([undefined, 'en', 'fr-FR', 'zh-CN'])('sends one sign-in language for %s', async email_language => {
+    db.agentEmailIdentity.findUnique.mockResolvedValueOnce({ agentId: 1, agent: { status: 'active' } });
+    db.$transaction.mockResolvedValueOnce([]);
+    const res = await app.inject({
+      method: 'POST', url: '/v1/account/login/email/request-code',
+      payload: { email: 'customer@example.org', email_language },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(mail).toHaveBeenCalledTimes(1);
+    const { subject, text, html } = JSON.parse(String(mail.mock.calls[0][1]?.body));
+    for (const part of [subject, text, html]) {
+      if (email_language === 'zh-CN') {
+        expect(part).toContain('登录验证码');
+        expect(part).not.toContain('sign-in');
+      } else {
+        expect(part).toContain('sign-in code');
+        expect(part).not.toMatch(/\p{Script=Han}/u);
+      }
+    }
+    const code = text.match(/\d{6}/)?.[0];
+    expect(code).toBeDefined();
+    expect(html).toContain(code);
+  });
+
+  it('sends only Chinese copy for a Chinese signup', async () => {
+    const res = await app.inject({
+      method: 'POST', url: '/v1/account/request-api-key',
+      payload: { email: 'customer@example.org', email_language: 'zh' },
+      headers: { 'x-client-installation-id': 'test-device' },
+    });
+    expect(res.json().data.trial.granted).toBe(true);
+    const { subject, text, html } = JSON.parse(String(mail.mock.calls[0][1]?.body));
+    expect(subject).toContain('已就绪');
+    for (const body of [text, html]) {
+      expect(body).toContain('7 天内有效');
+      expect(body).not.toMatch(/Your NexaLayer|trial credit|Quick start|Use this key/);
+    }
   });
 });

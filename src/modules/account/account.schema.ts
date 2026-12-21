@@ -69,7 +69,12 @@ export const attributionSchema = z
   })
   .optional();
 
+const emailLanguage = z.string().optional().transform(value =>
+  /^zh(?:[-_][a-z0-9]+)*$/i.test(value?.trim() ?? '') ? 'zh' as const : 'en' as const
+);
+
 export const requestApiKeySchema = z.object({
+  email_language: emailLanguage,
   email: signupEmail,
   acquisition_source: z
     .string()
@@ -95,6 +100,7 @@ export const trialPreviewSchema = z.object({
 }).strict();
 
 export const requestEmailLoginCodeSchema = z.object({
+  email_language: emailLanguage,
   email: z.string().email(),
 });
 
