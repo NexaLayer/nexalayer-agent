@@ -128,6 +128,24 @@ export async function runTrialCredit(argv, {
         method: 'POST', headers, body: JSON.stringify(payload),
         redirect: 'error', signal: AbortSignal.timeout(30000),
       });
+      if (res.status === 409) {
+        const reply = await res.json().catch(() => null);
+        const details = reply?.error?.details;
+        if (reply?.error?.code === 'IDEMPOTENCY_CONFLICT' &&
+            Number.isSafeInteger(details?.order_id) && details.order_id > 0 &&
+            ['USDT_REVIEW_REQUIRED', 'USDT_PENDING'].includes(details.reason)) {
+          // Only clear recovery for a definitive rejection of this exact operation.
+          if (step === 'confirm' && details.status === 'rejected' &&
+              details.operation_id === key && loadPending(path).operation_id === key) {
+            unlinkSync(path);
+            recovery = '';
+          }
+          const action = details.reason === 'USDT_REVIEW_REQUIRED'
+            ? '已过参考期限，须核对链上到账，确认未到账后再关单。'
+            : '仍待支付，请先核实充值状态。';
+          throw new CliError(`USDT 充值订单 ${details.order_id} ${action}处理后请重新预览。`);
+        }
+      }
       requireThat(res.ok, `未取得成功回执（HTTP ${res.status}）。`);
       const reply = await res.json();
       requireThat(reply?.success === true, '服务端未确认操作成功。');

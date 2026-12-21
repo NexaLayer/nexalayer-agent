@@ -1113,7 +1113,7 @@ export type CreditCommand = {
   user_id: number; username: string; agent_id: number; target_cny: string;
 } & ({ mode: 'preview' } | { mode: 'apply'; operation_id: string; expected_revision: string });
 
-export async function requestTrialCredit(command: CreditCommand): Promise<unknown> {
+export async function requestTrialCredit(command: CreditCommand, onConflict?: (blocker: unknown) => void): Promise<unknown> {
   const res = await fetch(env.BACKEND_BASE_URL.replace(/\/$/, '') + '/api/admin/nexalayer/trial-credit', {
     method: 'POST',
     headers: { ...await authHeaders(), 'Content-Type': 'application/json' },
@@ -1121,8 +1121,11 @@ export async function requestTrialCredit(command: CreditCommand): Promise<unknow
     signal: AbortSignal.timeout(12_000),
     redirect: 'error',
   });
-  const body = await res.json() as {code?: number | string; data?: unknown; detail?: string};
-  if (res.status === 409 && body.code === 'TRIAL_CREDIT_CONFLICT' && body.detail === body.code) return null;
+  const body = await res.json() as {code?: number | string; data?: unknown; detail?: string; blocker?: unknown};
+  if (res.status === 409 && body.code === 'TRIAL_CREDIT_CONFLICT' && body.detail === body.code) {
+    onConflict?.(body.blocker);
+    return null;
+  }
   if (!res.ok || body.code !== 0 || !body.data) throw new Error('Trial ledger unavailable');
   return body.data;
 }

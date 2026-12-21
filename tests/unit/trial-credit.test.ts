@@ -187,7 +187,33 @@ describe('admin trial credit', () => {
     expect((await preview()).statusCode).toBe(409);
     const time = vi.spyOn(Date,'now').mockReturnValue(Date.parse(q.preview_expires_at)+1000);
     try {expect((await confirm(q)).statusCode).toBe(200);} finally { time.mockRestore(); }
-    expect(ledger.mock.calls[2]).toEqual(ledger.mock.calls[1]);
+    expect(ledger.mock.calls[2][0]).toEqual(ledger.mock.calls[1][0]);
     expect(state.events).toHaveLength(1);
+  });
+});
+
+describe('USDT blockers', () => {
+  const blocker = {reason:'USDT_REVIEW_REQUIRED',order_id:1189};
+  it('reports overdue orders without a reservation and still supports balance reads', async () => {
+    ledger.mockImplementation(async input => ({...receipt(input.target_cny),blocker}));
+    const res = await preview();
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.details).toEqual(blocker);
+    expect(state.row).toBeNull();
+    expect((await readManagedBalance(state.user,6.68)).cash_balance).toBe(10);
+  });
+  it('records a payment created after preview and reports it on replay', async () => {
+    const q = (await preview()).json().data;
+    const payment = {...blocker,reason:'USDT_PENDING'};
+    ledger.mockImplementationOnce(async (_,onConflict) => { onConflict?.(payment); return null; });
+    for (let i=0;i<2;i++) {
+      const response = await confirm(q);
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error.details).toEqual({...payment,status:'rejected',operation_id:q.operation_id});
+    }
+    expect(ledger).toHaveBeenCalledTimes(2);
+    expect(state.row.metadata).toMatchObject({blocker:payment,rejection_reason:'USDT_PENDING',reason:'manual review'});
+    expect(state.user.metadata.trial_credit_pending).toBeUndefined();
+    expect(state.user.wallet.trialBalanceUsd).toBe(1);
   });
 });

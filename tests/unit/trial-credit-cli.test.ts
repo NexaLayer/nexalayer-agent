@@ -163,3 +163,14 @@ describe('trial:credit', () => {
     expect(await run(args)).toBe(1);
   });
 });
+
+it.each(['preview','confirm','mismatch'])('handles a USDT blocker during %s',async stage => {
+  if (stage !== 'preview') fetchImpl.mockResolvedValueOnce(reply(preview));
+  fetchImpl.mockResolvedValueOnce(Response.json({error:{code:'IDEMPOTENCY_CONFLICT',message:signed,
+    details:{reason:'USDT_REVIEW_REQUIRED',order_id:1189,status:'rejected',operation_id:stage==='mismatch'?'other':op}}},
+    {status:409}));
+  expect(await run(apply)).toBe(1);
+  expect(logs.join(' ')).toContain('1189');
+  expect(existsSync(file)).toBe(stage==='mismatch');
+  if (stage==='preview') expect(prompt).not.toHaveBeenCalled();
+});

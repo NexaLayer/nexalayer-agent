@@ -20,7 +20,20 @@ const previewInput = z.object({
 }).strict();
 const confirmInput = z.object({ confirmation_token: z.string().min(10).max(4096) }).strict();
 const positive = z.string().regex(/^\d{1,8}\.\d{2}$/);
+const blockerSchema = z.object({
+  reason: z.enum(['USDT_PENDING', 'USDT_REVIEW_REQUIRED']),
+  order_id: z.number().int().positive(),
+});
+type Blocker = z.infer<typeof blockerSchema>;
+function paymentConflict(blocker: Blocker, operation_id?: string) {
+  const message = blocker.reason === 'USDT_REVIEW_REQUIRED'
+    ? 'Overdue USDT recharge. Verify on-chain receipt before closing the order.'
+    : 'A pending USDT recharge blocks this balance change.';
+  return new AppError(ERROR_CODES.IDEMPOTENCY_CONFLICT, message,
+    operation_id ? {...blocker, operation_id, status:'rejected'} : blocker);
+}
 const ledgerResult = z.object({
+  blocker: blockerSchema.optional(),
   revision: z.string().regex(/^[0-9a-f]{64}$/), before_cny: positive, target_cny: positive,
   cash_cny: positive, delta_cny: z.string().regex(/^-?\d{1,8}\.\d{2}$/), replayed: z.boolean(),
 });
@@ -161,6 +174,7 @@ export async function previewTrialCredit(agent: string, input: unknown) {
     const raw = await backend.requestTrialCredit({mode:'preview', ...account.identity, target_cny});
     if (raw === null) throw conflict('Cannot safely reconcile promotional and cash balances.');
     receipt = validateReceipt(raw, target_cny);
+    if (receipt.blocker) throw paymentConflict(receipt.blocker);
   } catch (error) {
     if (error instanceof AppError && error.code === ERROR_CODES.IDEMPOTENCY_CONFLICT) throw error;
     throw new AppError(ERROR_CODES.UPSTREAM_UNAVAILABLE,'Trial preview unavailable. No changes have been made.');
@@ -222,6 +236,10 @@ export async function confirmTrialCredit(agent: string, input: unknown, key: unk
         (row.metadata as { signature?: string }).signature !== signature))
       throw conflict('Operation mismatch.');
     if (row?.status === 'success') return { completed: true as const, issued: row.createdAt };
+    if (row?.status === 'rejected') {
+      const saved = blockerSchema.safeParse((row.metadata as Record<string, unknown>)?.blocker);
+      if (saved.success) throw paymentConflict(saved.data, op);
+    }
     if (row && row.status !== 'pending') throw conflict('Rejected adjustment. Start a new preview.');
     const account = await owner(tx,agentId);
     if (account.version !== q.version || (account.metadata.trial_credit_pending ?? null) !== (row ? op : null))
@@ -248,9 +266,13 @@ export async function confirmTrialCredit(agent: string, input: unknown, key: unk
   }
   if (reservation.completed) return result(reservation.issued,true);
   let remote: unknown;
+  let blocker: Blocker | undefined;
   try {
     remote = await backend.requestTrialCredit({mode:'apply', ...reservation.identity,
-      operation_id:op, expected_revision:receipt.revision, target_cny:receipt.target_cny});
+      operation_id:op, expected_revision:receipt.revision, target_cny:receipt.target_cny}, raw => {
+        const parsed = blockerSchema.safeParse(raw);
+        if (parsed.success) blocker = parsed.data;
+      });
     if (remote !== null) {
       const check = validateReceipt(remote,receipt.target_cny);
       if (check.revision !== receipt.revision || check.before_cny !== receipt.before_cny ||
@@ -267,7 +289,11 @@ export async function confirmTrialCredit(agent: string, input: unknown, key: unk
     const metadata = { ...account.metadata };
     delete metadata.trial_credit_pending;
     if (remote === null) {
-      await tx.billingLedgerEntry.update({where,data:{status:'rejected'}});
+      await tx.billingLedgerEntry.update({where,data:{
+        status:'rejected',
+        metadata:{...(row.metadata as Prisma.JsonObject), ...(blocker ? {blocker} : {}),
+          rejection_reason:blocker?.reason ?? 'TRIAL_CREDIT_CONFLICT'},
+      }});
       await tx.agentApp.update({where:{id:agentId},data:{metadata}});
       return null;
     }
@@ -284,6 +310,7 @@ export async function confirmTrialCredit(agent: string, input: unknown, key: unk
       payload:{...final,reason:q.reason,operator:'ops_admin'}}});
     return final;
   });
+  if (!outcome && blocker) throw paymentConflict(blocker, op);
   if (!outcome) throw conflict('Balance changed or could not be reconciled. Preview again.');
   return outcome;
 }
