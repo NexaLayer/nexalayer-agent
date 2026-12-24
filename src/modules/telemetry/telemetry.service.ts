@@ -9,6 +9,7 @@ import {
   HEALTH_RECOMMENDATION,
 } from '../../config/constants';
 import { ReportEventRequest } from './telemetry.schema';
+import { recordFirstRealTraffic } from '../analytics/conversion-attribution.service';
 
 const RISK_EVENTS = new Set([
   'http_error',
@@ -82,6 +83,15 @@ export async function reportEvent(
       riskLevel
     );
   });
+
+  if (bytes > 0n) {
+    void recordFirstRealTraffic({
+      agentId,
+      sessionId,
+      reportedBytes: Number(bytes),
+      source: 'telemetry',
+    }).catch(() => undefined);
+  }
 
   return {
     recorded: true,

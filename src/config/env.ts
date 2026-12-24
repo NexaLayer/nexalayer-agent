@@ -102,6 +102,9 @@ const envSchema = z.object({
   // Bearer token for /v1/admin/* (component status overrides, ticket
   // transitions). Admin routes are disabled when unset.
   OPS_ADMIN_TOKEN: optionalTrimmed(z.string().min(32)),
+  GA4_MEASUREMENT_ID: optionalTrimmed(z.string().regex(/^G-[A-Z0-9]+$/i)),
+  GA4_API_SECRET: optionalTrimmed(z.string().min(8)),
+  CONVERSION_RECONCILE_INTERVAL_SECONDS: z.coerce.number().int().min(60).default(300),
   STATUS_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(15).default(60),
   UPSTREAM_CLEANUP_INTERVAL_SECONDS: z.coerce.number().int().min(15).default(60),
   SUPPORT_EMAIL: z.string().email().default('support@nexalayer.net'),

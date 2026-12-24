@@ -66,6 +66,11 @@ export const attributionSchema = z
     utm_term: attrTerm.optional(),
     utm_content: attrToken.optional(),
     landing_page: attrPath.optional(),
+    ga_client_id: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{1,20}\.[0-9]{1,20}$/)
+      .optional(),
   })
   .optional();
 

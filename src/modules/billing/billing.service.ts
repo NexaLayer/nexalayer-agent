@@ -9,6 +9,7 @@ import { AppError } from '../../utils/response';
 import { ERROR_CODES } from '../../config/constants';
 import * as backend from '../../gateway/backend-client';
 import { BackendUsdtOrderResponse } from '../../gateway/types';
+import { recordConfirmedPurchase } from '../analytics/conversion-attribution.service';
 
 const CURRENCY = 'USD';
 const DEFAULT_MIN_RECHARGE_USD = 10;
@@ -129,7 +130,25 @@ export async function createRecharge(
     await backend.getUsdtRate(userToken)
   );
   const uid=await billingUser(agentId);
-  return startCheckout(agentId,uid,amountUsd,exchangeRate);
+  const checkout = await startCheckout(agentId,uid,amountUsd,exchangeRate);
+  if (typeof prisma.agentUsageRecord?.create === 'function') {
+    await prisma.agentUsageRecord.create({
+      data: {
+        agentId,
+        action: 'recharge_created',
+        resourceType: 'billing',
+        details: {
+          order_id: checkout.order_id,
+          source: 'waffo',
+          amount_usd: amountUsd,
+          currency: CURRENCY,
+        },
+      },
+    }).catch((error) => {
+      console.error('[billing] could not record waffo recharge activity', { agentId, errorCode: error.code });
+    });
+  }
+  return checkout;
 }
 
 async function billingUser(agentId:number) {
@@ -289,7 +308,18 @@ export async function checkRechargeStatus(
   agentId: number,
   orderId: string
 ) {
-  if (/^NL[a-f0-9]{30}$/.test(orderId)) return checkoutStatus(agentId,await billingUser(agentId),orderId);
+  if (/^NL[a-f0-9]{30}$/.test(orderId)) {
+    const status = await checkoutStatus(agentId,await billingUser(agentId),orderId);
+    if (status.status === 'paid' && status.amount_usd > 0) {
+      void recordConfirmedPurchase({
+        agentId,
+        orderId,
+        amountUsd: status.amount_usd,
+        paymentMethod: 'waffo_card',
+      }).catch(() => undefined);
+    }
+    return status;
+  }
   const userToken =
     await getAgentBackendToken(agentId);
   if (/^usdc/i.test(orderId)) {
@@ -299,9 +329,18 @@ export async function checkRechargeStatus(
       throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Invalid USDC order status');
     }
     const order = result.data;
+    const amountUsd = roundUsd(Number(order.amount_usdc));
+    if (order.status === 'confirmed' && amountUsd > 0) {
+      void recordConfirmedPurchase({
+        agentId,
+        orderId,
+        amountUsd,
+        paymentMethod: 'usdc_base',
+      }).catch(() => undefined);
+    }
     return {
       order_id: orderId, source: 'usdc', network: 'Base', currency: CURRENCY,
-      payment_currency: 'USDC', amount_usdc: order.amount_usdc, status: order.status,
+      payment_currency: 'USDC', amount_usd: amountUsd, amount_usdc: order.amount_usdc, status: order.status,
       tx_hash: order.transaction_hash, confirmations: order.confirmations,
       expire_at: order.expire_at, scan_pending: Boolean(order.scan_error),
     };
@@ -315,13 +354,25 @@ export async function checkRechargeStatus(
     order.amount_cny ?? rechargeAmountCny(order)
   );
   const exchangeRate = Number(order.usdt_rate ?? 0);
+  const resolvedUsd =
+    exchangeRate > 0
+      ? roundUsd(amountCny / exchangeRate)
+      : Number(order.amount_usdt ?? 0) > 0
+        ? roundUsd(Number(order.amount_usdt))
+        : undefined;
+  const normalizedStatus = order.status ?? 'pending';
+  if (normalizedStatus === 'confirmed' && resolvedUsd && resolvedUsd > 0) {
+    void recordConfirmedPurchase({
+      agentId,
+      orderId: order.order_id || orderId,
+      amountUsd: resolvedUsd,
+      paymentMethod: 'usdt_trc20',
+    }).catch(() => undefined);
+  }
   return {
     order_id: order.order_id,
     source: 'usdt',
-    amount_usd:
-      exchangeRate > 0
-        ? roundUsd(amountCny / exchangeRate)
-        : undefined,
+    amount_usd: resolvedUsd,
     amount_usdt: order.amount_usdt,
     currency: CURRENCY,
     payment_currency: 'USDT',
@@ -330,7 +381,7 @@ export async function checkRechargeStatus(
     network: order.network,
     wallet_address: order.wallet_address,
     wallet_explorer_url: order.wallet_explorer_url,
-    status: order.status ?? 'pending',
+    status: normalizedStatus,
     tx_hash: order.transaction_id,
   };
 }

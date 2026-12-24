@@ -5,6 +5,7 @@ import { TaxCategory, verifyWebhook, WaffoPancake } from '@waffo/pancake-ts';
 import { z } from 'zod/v3';
 import { AppError } from '../../utils/response';
 import { ERROR_CODES } from '../../config/constants';
+import { lookupAgentIdForOrder, recordConfirmedPurchase } from '../analytics/conversion-attribution.service';
 
 const config = z.object({
   WAFFO_RETURN_ORIGIN: z
@@ -218,7 +219,24 @@ export async function pancakeRoutes(app: FastifyInstance) {
         req.log.warn(log, 'Review card refund');
       else if (n.kind === 'checkout.expired')
         req.log.warn(log, 'Card checkout expired without payment');
-      else req.log.info(log, 'Card notification');
+      else {
+        req.log.info(log, 'Card notification');
+        if (n.kind === 'order.completed' && n.ref && n.amount && row.result !== 'duplicate') {
+          const orderRef = n.ref;
+          const amountUsd = Number(n.amount);
+          void lookupAgentIdForOrder(orderRef)
+            .then((agentId) => {
+              if (!agentId) return;
+              return recordConfirmedPurchase({
+                agentId,
+                orderId: orderRef,
+                amountUsd,
+                paymentMethod: 'waffo_card',
+              });
+            })
+            .catch(() => undefined);
+        }
+      }
       return reply.code(200).send({ ok: true });
     } catch {
       req.log.error(

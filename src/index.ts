@@ -5,6 +5,7 @@ import { startTrialClaimMonitor } from './modules/account/trial-monitor.service'
 import { warmProductCache } from './modules/product/product.service';
 import { startStatusMonitor } from './modules/support/status.service';
 import { startUpstreamCleanupWorker } from './modules/session/upstream-cleanup.service';
+import { startConversionReconciler } from './modules/analytics/conversion-attribution.service';
 
 async function main() {
   const app = await buildApp();
@@ -24,11 +25,13 @@ async function main() {
     const stopStatusMonitor = startStatusMonitor(app.log);
     const stopUpstreamCleanup = startUpstreamCleanupWorker(app.log);
     const stopExitObservation = startExitObservation(app.log);
+    const stopConversionReconciler = startConversionReconciler(app.log);
     app.addHook('onClose', async () => {
       stopTrialClaimMonitor();
       stopStatusMonitor();
       stopUpstreamCleanup();
       stopExitObservation();
+      stopConversionReconciler();
     });
 
     await app.listen({

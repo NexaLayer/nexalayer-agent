@@ -7,6 +7,7 @@ import { mapBackendError } from '../../gateway/error-mapper';
 import { PUBLIC_DYNAMIC_2_PRODUCT_NO, toPublicDynamicProductNo } from '../../gateway/dynamic-product';
 import { getCatalogEntry } from '../support/error-catalog';
 import { recordProvisioningOutcome, provisioningFailure } from '../support/customer-activity';
+import { recordFirstRealTraffic } from '../analytics/conversion-attribution.service';
 import { AppError } from '../../utils/response';
 import {
   ERROR_CODES,
@@ -1127,6 +1128,21 @@ export async function getSessionUsage(
           : 0,
       source: 'backend_account_product',
     };
+    if (upstream.used_gb > 0) {
+      void recordFirstRealTraffic({
+        agentId,
+        sessionId: session.sessionId,
+        usedGb: upstream.used_gb,
+        source: 'session_usage',
+      }).catch(() => undefined);
+    }
+  } else if (session.bytesUsed > 0n) {
+    void recordFirstRealTraffic({
+      agentId,
+      sessionId: session.sessionId,
+      reportedBytes: Number(session.bytesUsed),
+      source: 'session_usage',
+    }).catch(() => undefined);
   }
 
   return {

@@ -5,6 +5,10 @@ import { trialCreditExpired } from '../account/trial-policy';
 import { HTTP_STATUS_FOR_ERROR, ERROR_CODES } from '../../config/constants';
 import { AppError } from '../../utils/response';
 import { activityReason, safeActivityParameters } from './activity-reason';
+import {
+  EVENT_CONVERSION_FIRST_TRAFFIC,
+  EVENT_CONVERSION_PURCHASE,
+} from '../analytics/conversion-attribution.service';
 
 export function provisioningFailure(error: unknown) {
   const code = error instanceof AppError ? error.code : ERROR_CODES.BACKEND_ERROR;
@@ -150,12 +154,81 @@ export async function listCustomerActivity(input: unknown) {
     },
   });
   const page = agents.slice(0, query.limit);
+  const pageIds = page.map((agent) => agent.id);
   const readGroups = query.after === 0 ? await readClusters(from, to) : undefined;
   const counts = await prisma.agentApiLog.groupBy({
     by: ['agentId', 'statusCode', 'method'],
-    where: { agentId: { in: page.map((agent) => agent.id) }, createdAt: range },
+    where: { agentId: { in: pageIds }, createdAt: range },
     _count: { _all: true },
   });
+  const conversionEvents =
+    pageIds.length > 0 && typeof prisma.agentEvent?.findMany === 'function'
+      ? await prisma.agentEvent.findMany({
+          where: {
+            agentId: { in: pageIds },
+            eventType: { in: [EVENT_CONVERSION_PURCHASE, EVENT_CONVERSION_FIRST_TRAFFIC] },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { agentId: true, eventType: true, payload: true, createdAt: true },
+        })
+      : [];
+  const conversionsByAgent = new Map<
+    number,
+    {
+      paid_orders_count: number;
+      total_paid_usd: number;
+      first_purchase_at: Date | null;
+      first_purchase_usd: number | null;
+      first_traffic_at: Date | null;
+      first_traffic_gb: number | null;
+      paid_orders: Array<{
+        order_id: string;
+        payment_method: string;
+        amount_usd: number;
+        is_first_purchase: boolean;
+        ga4_sent: boolean;
+        at: Date;
+      }>;
+    }
+  >();
+  for (const ev of conversionEvents) {
+    if (ev.agentId === null) continue;
+    let entry = conversionsByAgent.get(ev.agentId);
+    if (!entry) {
+      entry = {
+        paid_orders_count: 0,
+        total_paid_usd: 0,
+        first_purchase_at: null,
+        first_purchase_usd: null,
+        first_traffic_at: null,
+        first_traffic_gb: null,
+        paid_orders: [],
+      };
+      conversionsByAgent.set(ev.agentId, entry);
+    }
+    const payload = (ev.payload ?? {}) as Record<string, unknown>;
+    if (ev.eventType === EVENT_CONVERSION_PURCHASE) {
+      const amt = Number(payload.amount_usd ?? 0);
+      const isFirst = Boolean(payload.is_first_purchase);
+      entry.paid_orders_count += 1;
+      entry.total_paid_usd = Math.round((entry.total_paid_usd + amt) * 100) / 100;
+      if (isFirst || entry.first_purchase_at === null) {
+        entry.first_purchase_at = ev.createdAt;
+        entry.first_purchase_usd = amt;
+      }
+      entry.paid_orders.push({
+        order_id: String(payload.order_id ?? ''),
+        payment_method: String(payload.payment_method ?? ''),
+        amount_usd: amt,
+        is_first_purchase: isFirst,
+        ga4_sent: Boolean(payload.ga4_sent),
+        at: ev.createdAt,
+      });
+    } else if (ev.eventType === EVENT_CONVERSION_FIRST_TRAFFIC && entry.first_traffic_at === null) {
+      entry.first_traffic_at = ev.createdAt;
+      entry.first_traffic_gb = Number(payload.used_gb ?? 0);
+    }
+  }
 
   return {
     from, to,
@@ -179,6 +252,15 @@ export async function listCustomerActivity(input: unknown) {
         client_name: agent.name,
         registered_at: agent.createdAt,
         acquisition: extractAcquisition(agent.metadata),
+        conversions: conversionsByAgent.get(agent.id) ?? {
+          paid_orders_count: 0,
+          total_paid_usd: 0,
+          first_purchase_at: null,
+          first_purchase_usd: null,
+          first_traffic_at: null,
+          first_traffic_gb: null,
+          paid_orders: [],
+        },
         backend_ready: Boolean(agent.backendUserId && agent.backendUsername),
         signup_trial_decision: signupDecision(agent.metadata, agent.trialClaims.length > 0),
         trial_grant_usd: agent.trialClaims.length ? Number(agent.trialClaims[0].claimedAmountUsd) : 0,
