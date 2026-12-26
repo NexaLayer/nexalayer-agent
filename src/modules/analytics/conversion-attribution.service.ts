@@ -275,7 +275,7 @@ export async function recordFirstRealTraffic(
             source: input.source,
             used_gb: normalizedGb,
             reported_bytes: Math.max(0, Math.round(reportedBytes)),
-            ...(input.sessionId ? { session_id: input.sessionId } : {}),
+            ...(input.sessionId ? { proxy_session_id: input.sessionId } : {}),
             ...(acquisition.source ? { acquisition_source: acquisition.source } : {}),
           },
         },

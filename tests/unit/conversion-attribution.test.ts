@@ -126,7 +126,12 @@ describe('conversion-attribution.service', () => {
     expect(body2.events[0].params.is_first_purchase).toBe(false);
   });
 
-  it('records first real proxy traffic once per agent and ignores zero-byte usage', async () => {
+  it('records first real proxy traffic once per agent, sends proxy_session_id (not reserved session_id), and ignores zero-byte usage', async () => {
+    process.env.GA4_MEASUREMENT_ID = 'G-GJW15TEGYN';
+    process.env.GA4_API_SECRET = 'test_secret_12345';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
     const mod = await import('../../src/modules/analytics/conversion-attribution.service');
 
     const rZero = await mod.recordFirstRealTraffic({
@@ -150,6 +155,11 @@ describe('conversion-attribution.service', () => {
       source: 'reconciler_upstream',
     });
     expect(rFirst).toEqual({ recorded: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const mpBody = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(mpBody.events[0].name).toBe('first_proxy_traffic');
+    expect(mpBody.events[0].params.proxy_session_id).toBe('sess_real');
+    expect(mpBody.events[0].params.session_id).toBeUndefined();
     expect(createEvent).toHaveBeenCalledTimes(1);
     expect(createEvent.mock.calls[0][0].data.eventType).toBe('conversion_first_traffic');
     expect(createEvent.mock.calls[0][0].data.payload.used_gb).toBe(0.015);
