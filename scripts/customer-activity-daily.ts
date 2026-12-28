@@ -97,28 +97,61 @@ const ledgerSql = linked + `
 type Channel = {
   status: string; used_bytes: string; entitlement: string | null;
   existed: boolean; before_bytes: string | null; after_bytes: string | null;
+  today_bytes: string | null; next_bytes: string | null; next_today_bytes: string | null;
+  measured: boolean | null; next_measured: boolean | null;
 };
 
 // Use purchased bytes, not mutable channel limits. Top-ups can share a channel.
 const channelsSql = linked + `
   SELECT l.agent_id, a.status, a.used_bytes, a.created_at < $3 AS existed,
-    prev.used_bytes AS before_bytes, cur.used_bytes AS after_bytes,
+    prev.used_bytes AS before_bytes, cur.used_bytes AS after_bytes, cur.today_used_bytes AS today_bytes,
+    nxt.used_bytes AS next_bytes, nxt.today_used_bytes AS next_today_bytes,
+    (cur.created_at + interval '8 hours')::date = cur.record_date AS measured,
+    (nxt.created_at + interval '8 hours')::date = nxt.record_date AS next_measured,
     (SELECT sum(CASE WHEN o.proxy_info->>'flowBytes' ~ '^[0-9]+$'
       THEN (o.proxy_info->>'flowBytes')::numeric ELSE o.traffic::numeric * 1000000000 END)
      FROM dynamic_orders o WHERE o.user_id=l.uid AND o.dynamic_account_id=a.id
        AND o.pool_type=$2 AND o.status IN ('active','completed','paid','success')) AS entitlement
   FROM linked l JOIN dynamic_provider_accounts a ON a.user_id=l.uid AND a.product_no=$2
   LEFT JOIN dynamic_provider_flow_snapshots prev ON prev.account_id=a.id AND prev.user_id=l.uid AND prev.record_date=$4::date - 1
-  LEFT JOIN dynamic_provider_flow_snapshots cur ON cur.account_id=a.id AND cur.user_id=l.uid AND cur.record_date=$4::date`;
+  LEFT JOIN dynamic_provider_flow_snapshots cur ON cur.account_id=a.id AND cur.user_id=l.uid AND cur.record_date=$4::date
+  LEFT JOIN dynamic_provider_flow_snapshots nxt ON nxt.account_id=a.id AND nxt.user_id=l.uid AND nxt.record_date=$4::date + 1`;
+
+// Each daily row is overwritten during the day, not sampled exactly at midnight.
+// The cumulative and today counters in one observation share a timestamp.
+// Subtract them to infer the opening counter, then compare consecutive openings.
+function dayUsage(c: Channel) {
+  if (c.before_bytes == null || c.after_bytes == null || c.today_bytes == null ||
+      c.next_bytes == null || c.next_today_bytes == null) return 'missing';
+  // A zero opening baseline or a previous-day row seeded later isn't a reading for that date.
+  if (!c.measured || !c.next_measured) return 'unverified';
+  const previous = BigInt(c.before_bytes), current = BigInt(c.after_bytes), next = BigInt(c.next_bytes);
+  if (previous < 0n || current < previous || next < current) return 'reset';
+  const today = BigInt(c.today_bytes), tomorrow = BigInt(c.next_today_bytes);
+  const opening = current - today, closing = next - tomorrow;
+  if (today < 0n || tomorrow < 0n || opening < previous || closing < current) return 'unverified';
+  return {
+    bytes: closing - opening, snapshotDelta: current - previous,
+    previousTail: opening - previous, currentTail: closing - current,
+  };
+}
 
 export function summarizeChannels(channels: Channel[]) {
   let day = 0n, remaining = 0n, missing = 0, resets = 0, active = 0, paused = 0, disabled = 0;
-  let unknownQuota = false;
+  let unknownQuota = false, unverified = 0;
+  let snapshotDelta = 0n, previousTail = 0n, currentTail = 0n;
   for (const c of channels) {
     if (c.existed) {
-      if (c.before_bytes == null || c.after_bytes == null) missing++;
-      else if (BigInt(c.after_bytes) < BigInt(c.before_bytes)) resets++;
-      else day += BigInt(c.after_bytes) - BigInt(c.before_bytes);
+      const usage = dayUsage(c);
+      if (usage === 'missing') missing++;
+      else if (usage === 'reset') resets++;
+      else if (usage === 'unverified') unverified++;
+      else {
+        day += usage.bytes;
+        snapshotDelta += usage.snapshotDelta;
+        previousTail += usage.previousTail;
+        currentTail += usage.currentTail;
+      }
     }
     if (c.status === 'disabled') { disabled++; continue; }
     if (c.status === 'active') active++;
@@ -129,8 +162,13 @@ export function summarizeChannels(channels: Channel[]) {
     const bytes = BigInt(c.entitlement);
     remaining += (bytes > 0n ? bytes : 0n) - BigInt(c.used_bytes);
   }
+  const complete = !missing && !resets && !unverified;
   return {
-    day_used_bytes: missing || resets ? null : day.toString(),
+    day_used_bytes: complete ? day.toString() : null,
+    snapshot_delta_bytes: complete ? snapshotDelta.toString() : null,
+    previous_day_tail_bytes: complete ? previousTail.toString() : null,
+    current_day_tail_bytes: complete ? currentTail.toString() : null,
+    unverified_boundaries: unverified,
     missing_snapshots: missing, counter_resets: resets, active, paused, disabled,
     remaining_bytes: unknownQuota ? null : (active && remaining > 0n ? remaining : 0n).toString(),
   };

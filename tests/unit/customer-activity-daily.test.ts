@@ -13,6 +13,8 @@ const ledger = {
 const channel = {
   status: 'active', existed: true, entitlement: '1500', used_bytes: '700',
   before_bytes: '400', after_bytes: '500',
+  today_bytes: '100', next_bytes: '550', next_today_bytes: '50',
+  measured: true, next_measured: true,
 };
 
 describe('offline operator report', () => {
@@ -41,8 +43,38 @@ describe('offline operator report', () => {
     expect(summarizeChannels([{ ...channel, before_bytes: '501' }]))
       .toMatchObject({ day_used_bytes: null, counter_resets: 1 });
     expect(summarizeChannels([{ ...channel, existed: false, before_bytes: null }]).day_used_bytes).toBe('0');
-    expect(summarizeChannels([{ ...channel, after_bytes: '9007199254740993' }]).day_used_bytes)
+    expect(summarizeChannels([{ ...channel, after_bytes: '9007199254740993', today_bytes: '9007199254740593',
+      next_bytes: '9007199254741043' }]).day_used_bytes)
       .toBe('9007199254740593');
+  });
+
+  it.each([
+    ['906471101', '906471101', '0', '969835898', '52825156', '10539641', '10539641'],
+    ['643506567', '660219753', '16713186', '671466387', '5049553', '6197081', '22910267'],
+  ])('assigns late bytes to the correct day, conserving usage across midnight (%s)',
+    (prev, day, today, next, tomorrow, tail, expected) => {
+      const first = summarizeChannels([{ ...channel, before_bytes: prev, after_bytes: day, today_bytes: today,
+        next_bytes: next, next_today_bytes: tomorrow }]);
+      const second = summarizeChannels([{ ...channel, before_bytes: day, after_bytes: next, today_bytes: tomorrow,
+        next_bytes: (BigInt(next) + 23281n).toString(), next_today_bytes: '23281' }]);
+      expect(first).toMatchObject({ day_used_bytes: expected, previous_day_tail_bytes: '0', current_day_tail_bytes: tail });
+      expect(second).toMatchObject({ day_used_bytes: tomorrow, previous_day_tail_bytes: tail, current_day_tail_bytes: '0' });
+      expect(BigInt(first.day_used_bytes!) + BigInt(second.day_used_bytes!)).toBe(BigInt(next) - BigInt(prev));
+      expect(first.remaining_bytes).toBe(second.remaining_bytes);
+    });
+
+  it('keeps missing, synthetic, reset or contradictory boundaries unknown across the entire account', () => {
+    for (const change of [
+      { next_bytes: null }, { next_today_bytes: null }, { today_bytes: null }, { measured: false },
+      { next_measured: false }, { today_bytes: '101' }, { next_today_bytes: '51' }, { today_bytes: '-1' },
+      { next_bytes: '499' }, { next_today_bytes: '-1' }, { next_today_bytes: '999' },
+    ]) {
+      const result = summarizeChannels([channel, { ...channel, ...change }]);
+      expect(result).toMatchObject({ day_used_bytes: null, snapshot_delta_bytes: null, remaining_bytes: '1600' });
+      expect(result.missing_snapshots + result.counter_resets + result.unverified_boundaries).toBe(1);
+    }
+    expect(summarizeChannels([{ ...channel, status: 'disabled', next_bytes: null }]))
+      .toMatchObject({ day_used_bytes: null, remaining_bytes: '0' });
   });
 
   it('reports traffic without API calls, without exposing identity fields or mistaking consumption for real payment', () => {

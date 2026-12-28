@@ -246,9 +246,14 @@ npx tsx scripts/customer-activity-daily.ts YYYY-MM-DD
 ```
 
 The JSON contains all accounts registered by the end of the day, including
-those with traffic and no API requests. Join by `agent_id`. Daily usage is
-the difference between consecutive cumulative snapshots. Missing or reset
-snapshots yield null. Remaining bytes come from purchased entitlements less
+those with traffic and no API requests. Join by `agent_id`. For each completed
+Singapore day, infer the opening counter from the cumulative and same-day
+bytes in one observation. Subtract that opening from the following day's
+opening to estimate `day_used_bytes`. This assumes the daily counters reset at
+Singapore midnight. The final daily poll may precede midnight.
+`snapshot_delta_bytes` minus `previous_day_tail_bytes` plus `current_day_tail_bytes`
+reconciles the estimate with the old poll-to-poll delta. Missing, decreasing,
+backfilled or inconsistent readings yield null. Remaining bytes come from purchased entitlements less
 usage at report time. Disabled resources contribute no usable balance.
 Settled cash excludes initial credits. Consumption is gross and can include
 promotional funds. An unverified account link leaves the ledger and quota
