@@ -21,11 +21,13 @@ vi.mock('../../src/app', async () => {
   Object.assign(prisma, {
     $transaction: async (run: Function) => run(prisma),
     agentTelemetry: { aggregate: async () => ({ _sum: {}, _count: { _all: 0 } }) },
+    sessionRenewal: {create: async () => ({id:1}), update: vi.fn(), findMany:async()=>[]},
     $executeRaw: state.lock,
     agentTrialClaim: { findFirst: state.claim },
     agentBudgetPolicy: { findUnique: state.policy },
   });
   Object.assign(prisma.agentSession, {
+    updateMany: async () => ({count:1}),
     count: async () => 0,
     findMany: async () => [],
     findFirst: async ({ where }: any) =>
@@ -147,7 +149,10 @@ vi.mock('../../src/gateway/backend-client', () => ({
     order_no: 'static-order-1',
     payload: { host: '5.6.7.8', port: 1080, protocol: 'socks5', username: 'u', password: 'p' },
   })),
-  renewStaticOrder: vi.fn(async () => ({ ok: true })),
+  getStaticOrders: vi.fn(async () => ({items:[{order_no:'static-order-1', instances:[{
+    proxy_ip:'192.0.2.1',proxy_port:2333,expire_time:'2027-01-01 08:00:00'
+  }]}]})),
+  renewStaticOrder: vi.fn(async () => ({orderNo:'static-order-1',renewOrderNo:'r1'})),
   refundUserBalance: vi.fn(),
   debitUserProfit: vi.fn(async () => ({ id: 77, username: 'test', balance: 10 })),
 }));
@@ -303,10 +308,11 @@ describe('profit-based pricing (NEXALAYER_DYNAMIC_PROFIT & NEXALAYER_STATIC_PROF
     expect(state.db.agentSession[0].confirmedProvisioningUsd).toBe(3.5);
   });
 
-  it('checks balance and debits static profit on session renewal', async () => {
+  it('checks balance and waits for confirmation before debiting renewal profit', async () => {
     state.db.agentSession.push({
       id: 1,
       sessionId: 'sess_renew_1',
+      agent: {...state.db.agentApp[0],status:'active'},proxyHost:'192.0.2.1',proxyPort:2333,
       agentId: 7,
       sessionType: 'static',
       status: 'active',
@@ -338,12 +344,10 @@ describe('profit-based pricing (NEXALAYER_DYNAMIC_PROFIT & NEXALAYER_STATIC_PROF
       headers: { 'idempotency-key': 'renew-ok-1' },
       payload: { duration: 2 },
     });
-    expect(ok.statusCode).toBe(200);
+    expect(ok.statusCode).toBe(202);
+    expect(ok.json().data).toMatchObject({renewal_status:'pending',estimated_charge_usd:7});
     expect(backend.renewStaticOrder).toHaveBeenCalledTimes(1);
-    expect(backend.debitUserProfit).toHaveBeenCalledWith(
-      77,
-      22.5,
-      expect.stringContaining('duration=2m')
-    );
+    expect(backend.debitUserProfit).not.toHaveBeenCalled();
+    expect(state.db.agentSession[0].expiresAt).toEqual(new Date('2027-01-01T00:00:00Z'));
   });
 });

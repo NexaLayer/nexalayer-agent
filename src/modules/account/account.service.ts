@@ -612,6 +612,7 @@ export async function getAgentInfo(agentId: number) {
     where: {
       agentId: agent.id,
       status: { in: ['active', 'creating'] },
+      OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}],
     },
   });
 

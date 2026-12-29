@@ -122,9 +122,9 @@ const DEFS: Record<string, Def> = {
     agent_steps: ['Check session health for the exit observation status. If observation is disabled, ask the service operator.'],
   },
   [C.SESSION_EXPIRED]: {
-    category: 'not_found', retryable: false, suggested_action: 'recreate_session',
+    category: 'not_found', retryable: false, suggested_action: 'do_not_retry',
     description: 'The session has expired.',
-    agent_steps: ['Create a new session (this is a paid action; follow your approval policy).'],
+    agent_steps: ['Check the original session and contact support if the renewal window has closed. Never substitute a new IP without approval.'],
   },
   [C.SESSION_LIMIT_REACHED]: {
     category: 'rate_limit', retryable: false, suggested_action: 'fix_request',

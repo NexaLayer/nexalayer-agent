@@ -1,3 +1,4 @@
+import {startRenewals} from "./modules/session/renewal-worker";
 import { startExitObservation } from './modules/session/exit-observation';
 import { buildApp, prisma } from './app';
 import { env } from './config/env';
@@ -21,12 +22,14 @@ async function main() {
       );
     });
 
+    const stopRenewals=startRenewals(app.log);
     const stopTrialClaimMonitor = startTrialClaimMonitor(app.log);
     const stopStatusMonitor = startStatusMonitor(app.log);
     const stopUpstreamCleanup = startUpstreamCleanupWorker(app.log);
     const stopExitObservation = startExitObservation(app.log);
     const stopConversionReconciler = startConversionReconciler(app.log);
     app.addHook('onClose', async () => {
+      stopRenewals();
       stopTrialClaimMonitor();
       stopStatusMonitor();
       stopUpstreamCleanup();

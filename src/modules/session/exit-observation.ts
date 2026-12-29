@@ -115,6 +115,7 @@ export function startExitObservation(log: { warn: (message: string) => void }) {
           where: {
             id: { gt: cursor },
             status: 'active',
+            AND:[{OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]}],
             OR: [{ exitCheckedAt: null }, { exitCheckedAt: { lt: cutoff } }],
           },
           orderBy: { id: 'asc' },

@@ -587,56 +587,16 @@ curl -X POST \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: create_static_001" \
   -d '{
-    "type": "static",
-    "config": {
-      "product_no": "LM_US_LA_01",
-      "quantity": 2,
-      "duration_days": 30,
-      "country": "US",
-      "city": "LA"
-    }
+    "session_type": "static",
+    "product_no": "<product_no>",
+    "quantity": 1,
+    "auto_renew": false
   }'
 ```
 
-**响应**:
-```json
-{
-  "success": true,
-  "data": {
-    "session_id": "sess_x1y2z3w4-a5b6-7890",
-    "type": "static",
-    "status": "active",
-    "proxy": {
-      "host": "192.168.1.100",
-      "port": 40000,
-      "username": "static_user01",
-      "password": "static_pass01",
-      "protocol": "socks5",
-      "full_url": "socks5://static_user01:static_pass01@192.168.1.100:40000"
-    },
-    "location": {
-      "country": "US",
-      "city": "LA"
-    },
-    "ip_list": [
-      "192.168.1.100",
-      "192.168.1.101"
-    ],
-    "expires_at": "2026-03-17T10:00:00Z",
-    "created_at": "2026-02-15T10:00:00Z"
-  }
-}
-```
+从产品目录选择实际产品编号。创建后查询原 Session，直到开通完成。单个购买型静态 IP 可设置 `auto_renew: true`，默认关闭。开启后，从到期前 72 小时开始按届时价格尝试从余额续费 30 天，受余额和预算限制。不会自动充值或购买替代 IP。
 
-**静态代理配置参数**:
-
-| 参数 | 类型 | 必填 | 说明 |
-|------|------|:----:|------|
-| `product_no` | string | ✅ | 产品编号 |
-| `quantity` | number | ✅ | IP 数量 |
-| `duration_days` | number | ✅ | 时长(天)，30/90 |
-| `country` | string | ✅ | 国家代码 |
-| `city` | string | ❌ | 城市代码 |
+通过 `POST /v1/sessions/{session_id}/auto-renew` 提交 `{"auto_renew":false}` 可关闭后续续费，已经提交的请求不受影响。未开启时，在到期前 3、2、1 天及到期时向联系邮箱发送提醒。过期满 24 小时后停止，实际可续费窗口以原资源为准。
 
 ### 6.4 查看 Session 列表
 
@@ -723,19 +683,9 @@ curl -X POST \
   }'
 ```
 
-**响应**:
-```json
-{
-  "success": true,
-  "data": {
-    "session_id": "sess_x1y2z3w4-a5b6-7890",
-    "old_expires_at": "2026-03-17T10:00:00Z",
-    "new_expires_at": "2026-04-16T10:00:00Z",
-    "cost": 50.00,
-    "renewed_at": "2026-02-15T10:00:00Z"
-  }
-}
-```
+可先通过 `GET /v1/sessions/{session_id}/renew-quote` 查看 30 天预计价格，并在续费请求中传 `max_amount_usd` 限制报价。旧参数 `duration` 单位为月，与 `duration_days` 二选一。
+
+HTTP 202 只表示已提交。查询原会话，确认 `renewal_status` 已清空且 `expires_at` 延长。处理期间（pending）或需要人工核对（review）时请勿重复提交。HTTP 410 表示已过可续费期限，请联系支持。
 
 ### 6.8 终止 Session
 
@@ -1648,7 +1598,7 @@ async function main() {
     session.session_id, 30
   );
   console.log(
-    `续费成功: ${renewed.new_expires_at}`
+    `续费状态 ${renewed.renewal_status}`
   );
 }
 

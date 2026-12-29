@@ -210,6 +210,9 @@ model BillingReservation {
 }
 
 model AgentSession {
+  autoRenew Boolean @default(false) @map("auto_renew")
+  renewalState String? @map("renewal_state")
+  reminderKey String? @map("reminder_key")
   id                  Int       @id @default(autoincrement())
   sessionId           String    @unique @map("session_id") @db.VarChar(50)
   agentId             Int       @map("agent_id")
@@ -738,4 +741,19 @@ model UpstreamCleanupJob {
 
   @@index([status, nextAttemptAt])
   @@map("upstream_cleanup_jobs")
+}
+
+model SessionRenewal {
+  id Int @id @default(autoincrement())
+  agentId Int @map("agent_id")
+  sessionId Int @map("session_id")
+  periodEnd DateTime @map("period_end") @db.Timestamptz
+  state String
+  receipt String?
+  amountUsd Decimal @map("amount_usd") @db.Decimal(12,2)
+  feeCny Decimal @map("fee_cny") @db.Decimal(12,2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@index([agentId,createdAt], map: "session_renewals_budget")
+  @@index([state], map: "session_renewals_queue")
+  @@map("session_renewals")
 }

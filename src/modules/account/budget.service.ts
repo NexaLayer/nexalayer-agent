@@ -33,6 +33,10 @@ async function spend(agentId: number, tx: Prisma.TransactionClient = prisma) {
       { confirmedProvisioningUsd: { not: null } },
     ],
   };
+  const renewals = await tx.sessionRenewal?.findMany({
+    where: {agentId, state:{not:'failed'}}, select:{createdAt:true, amountUsd:true}
+  }) ?? [];
+  const today=startOfUtcDay();
   const [lifetime, daily] = await Promise.all([
     tx.agentSession.aggregate({
       where,
@@ -44,8 +48,8 @@ async function spend(agentId: number, tx: Prisma.TransactionClient = prisma) {
     }),
   ]);
   return {
-    key_spend_usd: number(lifetime._sum.estimatedChargeUsd),
-    daily_spend_usd: number(daily._sum.estimatedChargeUsd),
+    key_spend_usd: number(lifetime._sum.estimatedChargeUsd) + renewals.reduce((a,r)=>a+Number(r.amountUsd),0),
+    daily_spend_usd: number(daily._sum.estimatedChargeUsd) + renewals.reduce((a,r)=>a+(r.createdAt>=today ? Number(r.amountUsd):0),0),
   };
 }
 
@@ -93,15 +97,15 @@ export async function updateBudget(agentId: number, input: UpdateBudgetRequest) 
   return getBudget(agentId);
 }
 
-export async function assertBudgetAllowsSpend(agentId: number, amountUsd: number) {
-  const policy = await prisma.agentBudgetPolicy.findUnique({ where: { agentId } });
+export async function assertBudgetAllowsSpend(agentId: number, amountUsd: number, tx: Prisma.TransactionClient = prisma) {
+  const policy = await tx.agentBudgetPolicy.findUnique({ where: { agentId } });
   if (!policy) return;
   if (policy.pausedAt) {
     throw new AppError(ERROR_CODES.BUDGET_EXCEEDED, 'API key spending is paused', {
       reason: policy.pauseReason,
     });
   }
-  const usage = await spend(agentId);
+  const usage = await spend(agentId,tx);
   const projectedKey = usage.key_spend_usd + amountUsd;
   const projectedDaily = usage.daily_spend_usd + amountUsd;
   const keyLimit = policy.keyLimitUsd == null ? null : number(policy.keyLimitUsd);

@@ -171,10 +171,25 @@ export async function handleRenew(
     ctx.agentId,
     request.params.session_id,
     body.duration,
-    typeof request.headers['idempotency-key'] ===
-      'string'
+    typeof request.headers['idempotency-key'] === 'string'
       ? request.headers['idempotency-key']
-      : undefined
+      : undefined,
+    false,
+    false,
+    body.max_amount_usd
+  );
+  return sendSuccess(reply, result, 202, request.startTime);
+}
+
+export async function handlePreference(
+  request: FastifyRequest<{ Params: { session_id: string } }>,
+  reply: FastifyReply
+) {
+  const { auto_renew } = z.object({ auto_renew: z.boolean() }).strict().parse(request.body);
+  const result = await sessionService.setAutoRenew(
+    getCtx(request).agentId,
+    request.params.session_id,
+    auto_renew
   );
   return sendSuccess(reply, result, 200, request.startTime);
 }
@@ -187,10 +202,21 @@ export async function handleWhitelist(
 ): Promise<void> {
   const ctx = getCtx(request);
   const body = whitelistSchema.parse(request.body);
-  const result = await sessionService.addWhitelist(
-    ctx.agentId,
-    request.params.session_id,
-    body.ips
-  );
+  const result = await sessionService.addWhitelist(ctx.agentId, request.params.session_id, body.ips);
   sendSuccess(reply, result, 200, request.startTime);
+}
+
+export async function handleRenewQuote(
+  request: FastifyRequest<{ Params: { session_id: string } }>,
+  reply: FastifyReply
+) {
+  const quote = await sessionService.renewSession(
+    getCtx(request).agentId,
+    request.params.session_id,
+    1,
+    undefined,
+    false,
+    true
+  );
+  return sendSuccess(reply, quote, 200, request.startTime);
 }

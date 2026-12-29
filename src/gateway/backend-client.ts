@@ -1059,9 +1059,9 @@ export interface RenewStaticParams {
 }
 
 export async function renewStaticOrder(
-  params: RenewStaticParams
+  userToken:string, params: RenewStaticParams
 ): Promise<Record<string, unknown>> {
-  const headers = await authHeaders();
+  const headers = {Authorization:'Bearer '+userToken};
   const res = await fetchJson<
     BackendResponse<Record<string, unknown>>
   >('/api/open/app/static/order/renew', {
@@ -1128,4 +1128,12 @@ export async function requestTrialCredit(command: CreditCommand, onConflict?: (b
   }
   if (!res.ok || body.code !== 0 || !body.data) throw new Error('Trial ledger unavailable');
   return body.data;
+}
+
+export async function renewalReceipt(order:string, receipt:string) {
+  const response = await fetchJson<BackendResponse<{
+    orderNo:string; renewOrderNo:string; final:boolean; success:boolean; networkSync?:string; status:string;
+  }>>('/api/open/app/static/order/'+encodeURIComponent(order)+'/result?renew_order_no='+encodeURIComponent(receipt),
+    {headers:await authHeaders()});
+  return response.data;
 }

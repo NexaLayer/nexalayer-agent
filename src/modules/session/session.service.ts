@@ -1,3 +1,5 @@
+import { DAY, effectiveStatus, instanceExpiry } from './expiry';
+import { assertBudgetAllowsSpend } from '../account/budget.service';
 import { Prisma } from '@prisma/client';
 import { env } from '../../config/env';
 import { readUsageAttribution } from './usage-attribution';
@@ -22,7 +24,7 @@ import {
   ListSessionsQuery,
 } from './session.schema';
 import { shouldReleaseStaticResource } from './session-lifecycle';
-import { retireExpiredGrant } from '../account/trial-credit';
+import { retireExpiredGrant, managedGrant, readManagedBalance } from '../account/trial-credit';
 import { confirmedPayment, trialCreditExpired, creditMetadata } from '../account/trial-policy';
 import { createBudgetedSession } from '../account/budget.service';
 import { refundableCharge } from '../../utils/billing';
@@ -86,6 +88,8 @@ export async function createSession(
     throw new AppError(ERROR_CODES.EXIT_IP_UNVERIFIED, 'Exit observation is disabled');
   }
 
+  if (input.auto_renew && (input.session_type !== 'static' || input.provisioning_mode === 'existing' || input.quantity !== 1))
+    throw new AppError(ERROR_CODES.INVALID_REQUEST,'Auto-renew requires one purchased static IP.');
   assertProtocolSupported(input.session_type, input.protocol);
   const agent = await prisma.agentApp.findUnique({
     where: { id: agentId },
@@ -113,6 +117,7 @@ export async function createSession(
   const activeSessions = await prisma.agentSession.count({
     where: {
       agentId,
+      OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}],
       status: {
         in: [SESSION_STATUS.ACTIVE, SESSION_STATUS.CREATING],
       },
@@ -290,6 +295,7 @@ export async function createSession(
         identityPool: input.identity_pool,
         backendProductNo: product.backendProductNo,
         provisioningMode: 'purchase',
+        autoRenew: input.auto_renew === true,
         estimatedChargeUsd: estimatedAmountUsd,
     },
     trial,
@@ -325,6 +331,7 @@ export async function createSession(
     session_type: input.session_type,
     status: SESSION_STATUS.CREATING,
     provisioning_mode: 'purchase',
+    auto_renew: input.auto_renew === true,
     billing: {
       estimated_charge_usd: estimatedAmountUsd,
       currency: 'USD',
@@ -791,7 +798,13 @@ async function provisionSessionAsync(
           proxyProtocol: proxy.protocol,
         },
       });
-      expiresAt = new Date(Date.now() + staticTermDays(product) * 86_400_000);
+      expiresAt = new Date(Date.now() + staticTermDays(product) * DAY);
+      if (backend.getStaticOrders) {
+        try {
+          const details=await backend.getStaticOrders(userToken,{search:backendOrderNo,page_size:10});
+          expiresAt=instanceExpiry(details.items,backendOrderNo,proxy.host,proxy.port) ?? expiresAt;
+        } catch { console.warn('Static lease expiry requires synchronization',sessionDbId); }
+      }
     }
 
     if (!backendOrderNo) throw new Error('Backend order number is missing');
@@ -1004,7 +1017,7 @@ export async function getSession(
     );
   }
 
-  if (includeCredentials && session.status === SESSION_STATUS.ACTIVE && session.continuity === 'strict') {
+  if (includeCredentials && effectiveStatus(session) === SESSION_STATUS.ACTIVE && session.continuity === 'strict') {
     if (session.exitContinuityLost) {
       throw new AppError(ERROR_CODES.EXIT_IP_CHANGED, 'The session exit IP changed. Restart the workflow with a new exit.', {
         exit_observation: formatExitObservation(session),
@@ -1045,7 +1058,10 @@ export async function listSessions(
   query: ListSessionsQuery
 ) {
   const where: Record<string, unknown> = { agentId };
-  if (query.status) where.status = query.status;
+  const now = new Date();
+  if (query.status === 'active') Object.assign(where,{status:'active',OR:[{expiresAt:null},{expiresAt:{gt:now}}]});
+  else if (query.status === 'expired') where.OR=[{status:'expired'},{status:'active',expiresAt:{lte:now}}];
+  else if (query.status) where.status = query.status;
   if (query.session_type) {
     where.sessionType = query.session_type;
   }
@@ -1178,7 +1194,7 @@ export async function rotateSession(
     );
   }
 
-  if (session.status !== SESSION_STATUS.ACTIVE) {
+  if (effectiveStatus(session) !== SESSION_STATUS.ACTIVE) {
     throw new AppError(
       ERROR_CODES.SESSION_EXPIRED,
       `Cannot rotate session in ${session.status} status`
@@ -1370,154 +1386,226 @@ export async function terminateSession(
   };
 }
 
+export async function setAutoRenew(agentId: number, sessionId: string, enabled: boolean) {
+  const changed = await prisma.agentSession.updateMany({
+    where: {
+      agentId,
+      sessionId,
+      sessionType: 'static',
+      provisioningMode: 'purchase',
+      ...(enabled
+        ? { status: 'active', expiresAt: { gt: new Date() }, backendOrderNo: { not: null } }
+        : {}),
+    },
+    data: { autoRenew: enabled },
+  });
+  if (!changed.count)
+    throw new AppError(
+      ERROR_CODES.INVALID_REQUEST,
+      'An active purchased static IP is required to enable auto-renew.'
+    );
+  return { session_id: sessionId, auto_renew: enabled };
+}
+
 export async function renewSession(
   agentId: number,
   sessionId: string,
   duration: number,
-  idempotencyKey?: string
+  _key?: string,
+  automatic = false,
+  quoteOnly = false,
+  maxUsd?: number
 ) {
   const session = await prisma.agentSession.findFirst({
-    where: { sessionId, agentId },
+    where: { agentId, sessionId },
+    include: { agent: { include: { wallet: true } } },
   });
-
-  if (!session) {
-    throw new AppError(
-      ERROR_CODES.SESSION_NOT_FOUND,
-      'Session not found'
-    );
-  }
-
+  if (!session) throw new AppError(ERROR_CODES.SESSION_NOT_FOUND, 'Session not found');
+  const { agent, backendOrderNo: order, expiresAt: end, backendProductNo: product } = session;
   if (
-    session.status !== SESSION_STATUS.ACTIVE &&
-    session.status !== SESSION_STATUS.EXPIRED
-  ) {
+    !end ||
+    !order ||
+    !product ||
+    session.sessionType !== 'static' ||
+    session.provisioningMode !== 'purchase' ||
+    !['active', 'expired'].includes(session.status) ||
+    !session.proxyHost ||
+    !session.proxyPort
+  )
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Only purchased static sessions can be renewed.');
+  if (
+    !agent.backendUserId ||
+    !agent.backendUsername ||
+    !agent.backendPasswordEnc ||
+    agent.status !== 'active'
+  )
+    throw new AppError(ERROR_CODES.ACCOUNT_DISABLED, 'Billing account unavailable.');
+  if (session.renewalState === 'pending' || session.renewalState === 'review')
+    throw new AppError(
+      ERROR_CODES.INVALID_STATE_TRANSITION,
+      'Renewal already submitted. Do not retry while confirmation is pending.'
+    );
+  if (
+    automatic &&
+    (!session.autoRenew || end.getTime() <= Date.now() || end.getTime() > Date.now() + 3 * DAY)
+  )
+    return;
+  if (!quoteOnly) await retireExpiredGrant(agent);
+  const token = await backend.getUserToken(agent.backendUsername, decrypt(agent.backendPasswordEnc));
+  if (
+    !quoteOnly &&
+    (creditMetadata(agent.metadata).trial_credit_version ||
+      (await prisma.agentTrialClaim.findFirst({ where: { agentId }, select: { id: true } }))) &&
+    !confirmedPayment(
+      (await backend.getTransactions(token, { type: 'cash_recharge', page_size: 100 })).items,
+      agent.backendUserId
+    )
+  )
+    throw new AppError(ERROR_CODES.TRIAL_NOT_ELIGIBLE, 'Static renewal requires funded credits.');
+  const [orders, rate, balance, products] = await Promise.all([
+    backend.getStaticOrders(token, { search: order, page_size: 10 }),
+    backend.getUsdtRate(token),
+    backend.getBalance(token),
+    backend.getStaticProducts(token),
+  ]);
+  const lease = orders.items.find((x) => x.order_no === order) as
+    | { instances?: { renewal_block_reason?: string }[] }
+    | undefined;
+  const block = lease?.instances?.[0]?.renewal_block_reason;
+  if (block === 'expired')
     throw new AppError(
       ERROR_CODES.SESSION_EXPIRED,
-      `Cannot renew a session in ${session.status} status. Create a new session if you still need a proxy.`
+      'Renewal window closed. Contact support for this IP.'
     );
-  }
-
-  if (!session.backendOrderNo) {
+  if (block)
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'Original IP unavailable. Contact support.');
+  const actual = instanceExpiry(orders.items, order, session.proxyHost, session.proxyPort);
+  if (!actual)
     throw new AppError(
-      ERROR_CODES.BACKEND_ERROR,
-      'No backend order associated'
+      ERROR_CODES.INVALID_REQUEST,
+      'Could not verify the single original IP and port. Contact support.'
     );
-  }
-
-  if (session.provisioningMode === 'existing') {
-    throw new AppError(
-      ERROR_CODES.BACKEND_ERROR,
-      'Existing resources are managed outside NexaLayer and cannot be renewed here.'
-    );
-  }
-
-  const agent = await prisma.agentApp.findUnique({
-    where: { id: agentId },
-    include: {wallet: {select: {trialExpiresAt:true}}},
-  });
-  if (!agent?.backendUserId) {
-    throw new AppError(
-      ERROR_CODES.BACKEND_ERROR,
-      'Backend user ID missing'
-    );
-  }
-
-  await retireExpiredGrant(agent);
-
-  const staticProfitUsd = getStaticProfitUsd();
-  let renewProfitUsd = 0;
-  let renewProfitCny = 0;
-  if (staticProfitUsd > 0) {
-    if (!agent.backendUsername || !agent.backendPasswordEnc) {
-      throw new AppError(
-        ERROR_CODES.BACKEND_ERROR,
-        'Backend credentials missing'
-      );
-    }
-    const userToken = await backend.getUserToken(
-      agent.backendUsername,
-      decrypt(agent.backendPasswordEnc)
-    );
-    const [rate, balanceCny, staticProducts] = await Promise.all([
-      backend.getUsdtRate(userToken),
-      backend.getBalance(userToken),
-      session.backendProductNo
-        ? backend.getStaticProducts(userToken).catch(() => [])
-        : Promise.resolve([]),
-    ]);
-    const exchangeRate = Number(rate.effective_rate ?? rate.rate);
-    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
-      throw new AppError(
-        ERROR_CODES.BACKEND_ERROR,
-        'Backend exchange rate is unavailable'
-      );
-    }
-    renewProfitUsd = staticProfitUsd * duration;
-    renewProfitCny = profitUsdToCny(renewProfitUsd, exchangeRate);
-    const matchedProduct = session.backendProductNo
-      ? staticProducts.find((p) =>
-          matchesPublicOrUpstream(session.backendProductNo!, p.productId)
-        )
-      : undefined;
-    const upstreamRenewCny =
-      matchedProduct && matchedProduct.price > 0
-        ? matchedProduct.price * duration
-        : 0;
-    const requiredCny =
-      Math.round((upstreamRenewCny + renewProfitCny) * 100) / 100;
-    if (balanceCny + 0.01 < requiredCny) {
-      throw new AppError(
-        ERROR_CODES.INSUFFICIENT_BALANCE,
-        'Insufficient balance to renew this session.',
-        {
-          estimated_charge_usd:
-            Math.round(((upstreamRenewCny / exchangeRate) + renewProfitUsd) * 100) / 100,
-          available_usd:
-            Math.round((Math.max(0, balanceCny) / exchangeRate) * 100) / 100,
-          available_cny: balanceCny,
-        }
-      );
-    }
-  }
-
-  await backend.renewStaticOrder({
-    userId: agent.backendUserId,
-    orderNo: session.backendOrderNo,
-    productNo: session.backendProductNo ?? '',
-    duration,
-    country: session.countryCode ?? '',
-    city: session.cityCode ?? '',
-  });
-
-  if (renewProfitCny > 0) {
-    await collectProfitFee({
-      agentId: agent.id,
-      backendUserId: agent.backendUserId,
-      profitCny: renewProfitCny,
-      profitUsd: renewProfitUsd,
-      remark: `NexaLayer renewal fee (order=${session.backendOrderNo}, duration=${duration}m)`,
-      backendOrderNo: session.backendOrderNo,
-      sessionDbId: session.id,
+  if (!quoteOnly && Math.abs(actual.getTime() - end.getTime()) > 60000) {
+    await prisma.agentSession.updateMany({
+      where: {
+        id: session.id,
+        expiresAt: end,
+        renewalState: null,
+        status: { in: ['active', 'expired'] },
+      },
+      data: { expiresAt: actual, status: actual.getTime() <= Date.now() ? 'expired' : 'active' },
     });
+    throw new AppError(ERROR_CODES.INVALID_STATE_TRANSITION, 'Expiry changed. Refresh before renewing.');
   }
-
-  const durationMs =
-    duration * 30 * 24 * 60 * 60 * 1000;
-  const newExpiry = session.expiresAt
-    ? new Date(
-        session.expiresAt.getTime() + durationMs
-      )
-    : new Date(Date.now() + durationMs);
-
-  const updated = await prisma.agentSession.update({
-    where: { id: session.id },
-    data: {
-      status: SESSION_STATUS.ACTIVE,
-      expiresAt: newExpiry,
-    },
+  if (automatic && actual.getTime() <= Date.now()) return;
+  const price = Number(products.find((p) => matchesPublicOrUpstream(product, p.productId))?.price);
+  const fx = Number(rate.effective_rate ?? rate.rate);
+  if (!(price > 0 && fx > 0 && [price, fx, balance].every(Number.isFinite)))
+    throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Renewal quote unavailable.');
+  const fee = getStaticProfitUsd() * duration;
+  const feeCny = profitUsdToCny(fee, fx);
+  const usd = usdWithProfit(price * duration, fx, fee);
+  if (quoteOnly)
+    return {
+      session_id: sessionId,
+      amount_usd: usd,
+      duration_days: duration * 30,
+      expires_at: actual.toISOString(),
+    };
+  if (maxUsd !== undefined && usd > maxUsd)
+    throw new AppError(ERROR_CODES.INVALID_REQUEST, 'The renewal price changed. Request another quote.');
+  const cash = managedGrant(agent) ? (await readManagedBalance(agent, fx)).cash_balance : undefined;
+  if (
+    (cash !== undefined && cash < usd) ||
+    balance < Math.round((price * duration + feeCny) * 100) / 100
+  )
+    throw new AppError(ERROR_CODES.INSUFFICIENT_BALANCE, 'Insufficient balance for renewal.', {
+      required_usd: usd,
+    });
+  const job = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${agentId})`;
+    const current = await tx.agentApp.findUnique({ where: { id: agentId }, select: { metadata: true } });
+    const meta = creditMetadata(current?.metadata);
+    if (
+      meta.trial_credit_pending ||
+      meta.trial_credit_version !== creditMetadata(agent.metadata).trial_credit_version
+    )
+      throw new AppError(ERROR_CODES.INVALID_STATE_TRANSITION, 'Balance changed. Please refresh.');
+    await assertBudgetAllowsSpend(agentId, usd, tx);
+    const claim = await tx.agentSession.updateMany({
+      where: {
+        id: session.id,
+        expiresAt: end,
+        backendOrderNo: order,
+        agent: { status: 'active', backendUserId: agent.backendUserId },
+        status: { in: ['active', 'expired'] },
+        OR: [{ renewalState: null }, { renewalState: 'failed' }],
+        ...(automatic
+          ? {
+              autoRenew: true,
+              renewalState: null,
+              status: 'active',
+              AND: [{ expiresAt: { gt: new Date() } }],
+            }
+          : {}),
+      },
+      data: { renewalState: 'pending' },
+    });
+    if (!claim.count)
+      throw new AppError(
+        ERROR_CODES.INVALID_STATE_TRANSITION,
+        'Renewal already submitted or lease changed. Check session status.'
+      );
+    return tx.sessionRenewal.create({
+      data: {
+        sessionId: session.id,
+        agentId,
+        periodEnd: end,
+        state: 'submitting',
+        amountUsd: usd,
+        feeCny,
+      },
+    });
   });
-
-  return formatSession(updated);
+  // Never retry an ambiguous write, even after a crash or another idempotency key.
+  let response;
+  try {
+    response = await backend.renewStaticOrder(token, {
+      userId: agent.backendUserId,
+      orderNo: order,
+      productNo: product,
+      duration,
+      country: session.countryCode ?? '',
+      city: session.cityCode ?? '',
+    });
+  } catch (error) {
+    const rejected =
+      error instanceof AppError &&
+      [ERROR_CODES.SESSION_EXPIRED, ERROR_CODES.INSUFFICIENT_BALANCE].some((c) => c === error.code);
+    const state = rejected ? 'failed' : 'review';
+    await prisma.$transaction([
+      prisma.sessionRenewal.update({ where: { id: job.id }, data: { state } }),
+      prisma.agentSession.update({ where: { id: session.id }, data: { renewalState: state } }),
+    ]);
+    throw error;
+  }
+  const receipt = String(response.renewOrderNo ?? '');
+  if (!receipt || response.orderNo !== order) {
+    await prisma.$transaction([
+      prisma.sessionRenewal.update({ where: { id: job.id }, data: { state: 'review' } }),
+      prisma.agentSession.update({ where: { id: session.id }, data: { renewalState: 'review' } }),
+    ]);
+    throw new AppError(ERROR_CODES.BACKEND_ERROR, 'Renewal needs review. Do not resubmit.');
+  }
+  await prisma.sessionRenewal.update({ where: { id: job.id }, data: { state: 'pending', receipt } });
+  return {
+    session_id: sessionId,
+    status: effectiveStatus(session),
+    renewal_status: 'pending',
+    estimated_charge_usd: usd,
+    expires_at: end.toISOString(),
+    message: 'Poll the original session. Do not resubmit.',
+  };
 }
 
 export async function addWhitelist(
@@ -1575,6 +1663,7 @@ export async function addWhitelist(
 
 function formatSession(
   session: ExitState & {
+    autoRenew?: boolean; renewalState?: string|null;
     sessionId: string;
     sessionType: string;
     status: string;
@@ -1614,10 +1703,12 @@ function formatSession(
   return {
     session_id: session.sessionId,
     session_type: session.sessionType,
-    status: session.status,
+    status: effectiveStatus(session),
+    auto_renew: session.autoRenew ?? false,
+    renewal_status: session.renewalState ?? null,
     exit_observation: exitObservation,
     proxy:
-      session.status === SESSION_STATUS.ACTIVE
+      effectiveStatus(session) === SESSION_STATUS.ACTIVE
         ? {
             host: session.proxyHost,
             port: session.proxyPort,

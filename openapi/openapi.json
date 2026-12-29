@@ -12,18 +12,14 @@
   ],
   "security": [
     {
-      "ApiKey": [
-
-      ]
+      "ApiKey": []
     }
   ],
   "paths": {
     "/public/products": {
       "get": {
         "summary": "Read current openAgent product prices without an API key.",
-        "security": [
-
-        ],
+        "security": [],
         "parameters": [
           {
             "in": "query",
@@ -92,9 +88,7 @@
       "post": {
         "summary": "Check whether a signup should show a no-trial notice.",
         "description": "Send only the email domain. Registration and top-ups remain available. A false result does not guarantee trial credit.",
-        "security": [
-
-        ],
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -155,9 +149,7 @@
     "/account/request-api-key": {
       "post": {
         "summary": "Request an API Key by email.",
-        "security": [
-
-        ],
+        "security": [],
         "parameters": [
           {
             "in": "header",
@@ -212,9 +204,7 @@
     "/account/register": {
       "post": {
         "summary": "Register an Agent account and receive API credentials.",
-        "security": [
-
-        ],
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -600,7 +590,7 @@
     },
     "/sessions/{session_id}/renew": {
       "post": {
-        "summary": "Renew a static session.",
+        "summary": "Request renewal of the original static IP. Poll session details for confirmation.",
         "parameters": [
           {
             "$ref": "#/components/parameters/SessionId"
@@ -615,13 +605,34 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "duration"
+                "oneOf": [
+                  {
+                    "required": [
+                      "duration"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "duration_days"
+                    ]
+                  }
                 ],
                 "properties": {
                   "duration": {
                     "type": "integer",
-                    "minimum": 1
+                    "minimum": 1,
+                    "maximum": 12,
+                    "description": "Months"
+                  },
+                  "duration_days": {
+                    "type": "integer",
+                    "multipleOf": 30,
+                    "minimum": 30,
+                    "maximum": 360
+                  },
+                  "max_amount_usd": {
+                    "type": "number",
+                    "description": "Reject estimates above this amount."
                   }
                 }
               }
@@ -629,8 +640,11 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Renewed session."
+          "202": {
+            "description": "Pending confirmation. Do not submit again."
+          },
+          "410": {
+            "description": "Renewal window closed."
           }
         }
       }
@@ -881,9 +895,7 @@
     },
     "/public/status": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "Public service status (Statuspage vocabulary): components, active incidents, and incident history. No API key.",
         "tags": [
           "Support"
@@ -924,9 +936,7 @@
     },
     "/public/known-issues": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "Known issues with machine-runnable workaround steps. No API key.",
         "tags": [
           "Support"
@@ -1024,9 +1034,7 @@
     },
     "/public/errors": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "Error catalog: every error code with retryable, suggested_action, side_effects, and agent/owner steps. No API key.",
         "tags": [
           "Support"
@@ -1081,9 +1089,7 @@
     },
     "/public/errors/{code}": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "One error catalog entry (the target of error.doc_url). No API key.",
         "tags": [
           "Support"
@@ -1137,9 +1143,7 @@
     },
     "/public/sla": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "Early-access support response TARGETS (not guarantees): S1 4h, S2 24h, S3 3 business days, S4 best effort. No API key.",
         "tags": [
           "Support"
@@ -1181,9 +1185,7 @@
     },
     "/public/support/ticket-states": {
       "get": {
-        "security": [
-
-        ],
+        "security": [],
         "summary": "Ticket state machine (8 states including awaiting_approval) and allowed transitions. No API key.",
         "tags": [
           "Support"
@@ -1431,6 +1433,57 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/sessions/{session_id}/auto-renew": {
+      "post": {
+        "summary": "Enable or disable monthly renewal for a single purchased static IP.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "auto_renew"
+                ],
+                "properties": {
+                  "auto_renew": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preference saved. A submitted renewal cannot be canceled here."
+          }
+        }
+      }
+    },
+    "/sessions/{session_id}/renew-quote": {
+      "get": {
+        "summary": "Estimate one 30-day renewal in USD without submitting it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SessionId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current amount_usd and expiry."
+          },
+          "410": {
+            "description": "Renewal window closed."
           }
         }
       }
@@ -1867,7 +1920,12 @@
               "amount_usd": {
                 "type": "number"
               },
-              "source": { "type": "string", "enum": ["waffo"] },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "waffo"
+                ]
+              },
               "checkout_url": {
                 "type": "string",
                 "format": "uri"
@@ -2007,6 +2065,11 @@
           "product_no"
         ],
         "properties": {
+          "auto_renew": {
+            "type": "boolean",
+            "default": false,
+            "description": "Renew one purchased static IP from credits three days before expiry at the then-current price."
+          },
           "session_type": {
             "type": "string",
             "enum": [
@@ -2117,6 +2180,19 @@
               },
               "session_type": {
                 "type": "string"
+              },
+              "auto_renew": {
+                "type": "boolean"
+              },
+              "renewal_status": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  "pending",
+                  "failed",
+                  "review",
+                  null
+                ]
               },
               "status": {
                 "type": "string"

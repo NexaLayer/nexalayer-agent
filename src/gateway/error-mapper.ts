@@ -13,6 +13,9 @@ export function mapBackendError(
   statusCode: number,
   message: string
 ): AppError {
+  if (/超过可续费期限|past renewal grace/i.test(message)) {
+    return new AppError(ERROR_CODES.SESSION_EXPIRED, 'The renewal window has closed. Contact support for the original IP. No replacement was created.');
+  }
   // A reseller funding failure cannot be resolved by the customer.
   if (/代理商余额不足|insufficient (?:agent|reseller) balance|(?:agent|reseller) balance (?:is )?insufficient/i.test(message)) {
     return new AppError(ERROR_CODES.BACKEND_ERROR, 'Provisioning is temporarily unavailable.');

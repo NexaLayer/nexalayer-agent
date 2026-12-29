@@ -1,3 +1,4 @@
+import { effectiveStatus } from '../session/expiry';
 import { z } from 'zod/v3';
 import { prisma } from '../../app';
 import { env } from '../../config/env';
@@ -149,7 +150,7 @@ export async function listCustomerActivity(input: unknown) {
         where: { OR: [{ createdAt: range }, { updatedAt: range }] },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         take: 501,
-        select: { sessionId: true, sessionType: true, status: true, updatedAt: true },
+        select: { sessionId: true, sessionType: true, status: true, expiresAt: true, updatedAt: true },
       },
     },
   });
@@ -286,7 +287,7 @@ export async function listCustomerActivity(input: unknown) {
         sessions: agent.sessions.slice(0, 500).map((session) => ({
           session_id: session.sessionId,
           session_type: session.sessionType,
-          status: session.status,
+          status: effectiveStatus(session),
           updated_at: session.updatedAt,
         })),
       };

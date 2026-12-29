@@ -261,9 +261,33 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /sessions/{session_id}/auto-renew:
+    post:
+      summary: Enable or disable monthly renewal for a single purchased static IP.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [auto_renew]
+              properties:
+                auto_renew: { type: boolean }
+      responses:
+        "200": { description: Preference saved. A submitted renewal cannot be canceled here. }
+  /sessions/{session_id}/renew-quote:
+    get:
+      summary: Estimate one 30-day renewal in USD without submitting it.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "200": { description: Current amount_usd and expiry. }
+        "410": { description: Renewal window closed. }
   /sessions/{session_id}/renew:
     post:
-      summary: Renew a static session.
+      summary: Request renewal of the original static IP. Poll session details for confirmation.
       parameters:
         - $ref: "#/components/parameters/SessionId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -273,12 +297,16 @@ paths:
           application/json:
             schema:
               type: object
-              required: [duration]
+              oneOf:
+                - required: [duration]
+                - required: [duration_days]
               properties:
-                duration: { type: integer, minimum: 1 }
+                duration: { type: integer, minimum: 1, maximum: 12, description: Months }
+                duration_days: { type: integer, multipleOf: 30, minimum: 30, maximum: 360 }
+                max_amount_usd: { type: number, description: Reject estimates above this amount. }
       responses:
-        "200":
-          description: Renewed session.
+        "202": { description: Pending confirmation. Do not submit again. }
+        "410": { description: Renewal window closed. }
   /sessions/{session_id}/report-event:
     post:
       summary: Report execution telemetry for a session.
@@ -826,6 +854,7 @@ components:
       type: object
       required: [session_type, product_no]
       properties:
+        auto_renew: { type: boolean, default: false, description: Renew one purchased static IP from credits three days before expiry at the then-current price. }
         session_type: { type: string, enum: [dynamic, static] }
         product_no: { type: string }
         provisioning_mode:
@@ -869,6 +898,8 @@ components:
           properties:
             session_id: { type: string }
             session_type: { type: string }
+            auto_renew: { type: boolean }
+            renewal_status: { type: string, nullable: true, enum: [pending, failed, review, null] }
             status: { type: string }
             provisioning_mode: { type: string, enum: [purchase, existing] }
             proxy:
